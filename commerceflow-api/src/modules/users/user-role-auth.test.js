@@ -3,6 +3,7 @@ import request from "supertest";
 import bcrypt from "bcryptjs";
 import { createApp } from "../../app.js";
 import User from "./user.model.js";
+import Address from "./address.model.js";
 import registerUser from "./user.controller.js";
 import loginUser from "./login-user.controller.js";
 import getMe from "./get-me.controller.js";
@@ -421,6 +422,119 @@ describe("User Role Authentication & Authorization Security Tests", () => {
       expect(res.body.success).toBe(true);
       expect(res.body.message).toBe("Welcome Admin");
       expect(res.body.data.user.role).toBe("super_admin");
+    });
+  });
+
+  describe("H. User & Address Mutation Route CSRF Protection", () => {
+    const addressId = "507f1f77bcf86cd799439055";
+    const validAddressPayload = {
+      fullName: "Jane Customer",
+      phone: "9876543210",
+      addressLine1: "42 Summit Trail",
+      city: "Manali",
+      state: "Himachal Pradesh",
+      postalCode: "175131"
+    };
+
+    beforeEach(() => {
+      vi.spyOn(User, "findById").mockResolvedValue({
+        _id: customerId,
+        name: "Jane Customer",
+        email: "customer@example.com",
+        role: "customer",
+        isActive: true,
+        tokenVersion: 0,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        save: vi.fn().mockResolvedValue(true)
+      });
+    });
+
+    it("rejects cookie-authenticated user & address mutations lacking X-CommerceFlow-Client: web with 403 CSRF_HEADER_MISSING", async () => {
+      const mutationTargets = [
+        { method: "post", path: "/api/v1/users/logout-all", body: {} },
+        { method: "patch", path: "/api/v1/users/me", body: { name: "Updated Jane" } },
+        {
+          method: "patch",
+          path: "/api/v1/users/me/password",
+          body: {
+            currentPassword: "OldPassword123!",
+            newPassword: "NewPassword123!"
+          }
+        },
+        { method: "post", path: "/api/v1/users/me/addresses", body: validAddressPayload },
+        { method: "patch", path: `/api/v1/users/me/addresses/${addressId}`, body: { city: "Leh" } },
+        { method: "patch", path: `/api/v1/users/me/addresses/${addressId}/default`, body: {} },
+        { method: "delete", path: `/api/v1/users/me/addresses/${addressId}` }
+      ];
+
+      for (const target of mutationTargets) {
+        let reqBuilder = request(app)[target.method](target.path)
+          .set("Cookie", `auth_token=${customerToken}`)
+          .set("Origin", "http://localhost:5173");
+
+        if (target.body !== undefined) {
+          reqBuilder = reqBuilder.send(target.body);
+        }
+
+        const res = await reqBuilder;
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error.code).toBe("CSRF_HEADER_MISSING");
+      }
+    });
+
+    it("rejects cookie-authenticated user & address mutations from untrusted Origin with 403 CSRF_ORIGIN_INVALID", async () => {
+      const res = await request(app)
+        .patch("/api/v1/users/me")
+        .set("Cookie", `auth_token=${customerToken}`)
+        .set("Origin", "https://attacker.example.com")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ name: "Updated Jane" });
+
+      expect(res.status).toBe(403);
+      expect(res.body.success).toBe(false);
+      expect(res.body.error.code).toBe("CSRF_ORIGIN_INVALID");
+    });
+
+    it("permits cookie-authenticated mutations with trusted Origin and X-CommerceFlow-Client: web", async () => {
+      vi.spyOn(Address, "create").mockResolvedValue({
+        _id: addressId,
+        user: customerId,
+        ...validAddressPayload,
+        country: "India",
+        isDefault: false
+      });
+
+      const profileRes = await request(app)
+        .patch("/api/v1/users/me")
+        .set("Cookie", `auth_token=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ name: "Updated Jane" });
+
+      expect(profileRes.status).toBe(200);
+      expect(profileRes.body.success).toBe(true);
+
+      const addrRes = await request(app)
+        .post("/api/v1/users/me/addresses")
+        .set("Cookie", `auth_token=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send(validAddressPayload);
+
+      expect(addrRes.status).toBe(201);
+      expect(addrRes.body.success).toBe(true);
+    });
+
+    it("preserves Bearer-only non-browser client mutations without cookies or X-CommerceFlow-Client header", async () => {
+      const res = await request(app)
+        .patch("/api/v1/users/me")
+        .set("Authorization", `Bearer ${customerToken}`)
+        .send({ name: "CLI Updated Jane" });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
     });
   });
 });

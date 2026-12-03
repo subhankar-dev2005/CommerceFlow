@@ -3,6 +3,7 @@ import { Router } from "express";
 
 import validate from "../../common/middleware/validate.middleware.js";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 
 import registerUser from "./user.controller.js";
 import registerUserSchema from "./user.validator.js";
@@ -78,6 +79,7 @@ router.post(
 router.post(
   "/logout-all",
   authMiddleware,
+  csrfMiddleware,
   logoutAllUser
 );
 
@@ -103,6 +105,7 @@ router.get(
 router.patch(
   "/me",
   authMiddleware,
+  csrfMiddleware,
   validate(updateProfileSchema),
   updateProfile
 );
@@ -110,6 +113,7 @@ router.patch(
 router.patch(
   "/me/password",
   authMiddleware,
+  csrfMiddleware,
   validate(changePasswordSchema),
   changePassword
 );
@@ -117,6 +121,7 @@ router.patch(
 router.post(
   "/me/addresses",
   authMiddleware,
+  csrfMiddleware,
   validate(createAddressSchema),
   createAddress
 );
@@ -130,6 +135,7 @@ router.get(
 router.patch(
   "/me/addresses/:addressId",
   authMiddleware,
+  csrfMiddleware,
   validate(updateAddressSchema),
   updateAddress
 );
@@ -137,6 +143,7 @@ router.patch(
 router.patch(
   "/me/addresses/:addressId/default",
   authMiddleware,
+  csrfMiddleware,
   validate(addressIdSchema),
   setDefaultAddress
 );
@@ -144,6 +151,7 @@ router.patch(
 router.delete(
   "/me/addresses/:addressId",
   authMiddleware,
+  csrfMiddleware,
   validate(addressIdSchema),
   deleteAddress
 );
