@@ -6,6 +6,7 @@ import emptyStateModule from '../../components/EmptyState.jsx';
 import errorStateModule from '../../components/ErrorState.jsx';
 import buttonModule from '../../components/Button.jsx';
 import { useProductReviews } from './review.hooks.js';
+import { formatReviewError } from './review.utils.js';
 import { cn } from '../../lib/utils.js';
 
 const ReviewCard = reviewCardModule?.default || reviewCardModule;
@@ -58,7 +59,7 @@ export default function ReviewList({
   // Local state for modals/drawers
   const [editingReview, setEditingReview] = useState(null);
   const [reviewPendingDelete, setReviewPendingDelete] = useState(null);
-  const [deleteError, setDeleteError] = useState('');
+  const [deleteError, setDeleteError] = useState(null);
 
   const currentUserId = currentUser?._id || currentUser?.id || '';
 
@@ -78,13 +79,13 @@ export default function ReviewList({
   };
 
   const handleDeletePrompt = (review) => {
-    setDeleteError('');
+    setDeleteError(null);
     setReviewPendingDelete(review);
   };
 
   const handleCancelDelete = () => {
     setReviewPendingDelete(null);
-    setDeleteError('');
+    setDeleteError(null);
   };
 
   const handleConfirmDelete = async () => {
@@ -98,7 +99,7 @@ export default function ReviewList({
         onReviewMutated();
       }
     } catch (err) {
-      setDeleteError(err?.message || 'Failed to delete review. Please try again.');
+      setDeleteError(formatReviewError(err, 'delete'));
     }
   };
 
@@ -152,9 +153,25 @@ export default function ReviewList({
           </div>
 
           {deleteError && (
-            <p className="text-xs font-semibold text-rose-800" role="alert">
-              {deleteError}
-            </p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-rose-800" role="alert">
+              <div>
+                <p className="font-semibold">{deleteError.message}</p>
+                {deleteError.detail && (
+                  <p className="text-[11px] opacity-90">{deleteError.detail}</p>
+                )}
+              </div>
+              {deleteError.requiresAuth && typeof onRequireAuth === 'function' && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={onRequireAuth}
+                  className="shrink-0 self-start sm:self-center"
+                >
+                  Sign In
+                </Button>
+              )}
+            </div>
           )}
 
           <div className="flex items-center justify-end gap-2.5 pt-1">

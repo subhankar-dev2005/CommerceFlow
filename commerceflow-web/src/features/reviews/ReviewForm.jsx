@@ -2,6 +2,7 @@ import { useState } from 'react';
 import ratingStarsModule from './RatingStars.jsx';
 import buttonModule from '../../components/Button.jsx';
 import { reviewService } from './review.service.js';
+import { formatReviewError } from './review.utils.js';
 import { cn } from '../../lib/utils.js';
 
 const RatingStars = ratingStarsModule?.default || ratingStarsModule;
@@ -37,19 +38,24 @@ export default function ReviewForm({
   const [title, setTitle] = useState(review?.title || '');
   const [body, setBody] = useState(review?.body || '');
 
-  // Sync internal form fields if a different review prop is passed
+  // Sync internal form fields if target product or review prop changes
   const [prevReview, setPrevReview] = useState(review);
-  if (review !== prevReview) {
+  const [prevProductId, setPrevProductId] = useState(productId);
+  const [clientErrors, setClientErrors] = useState({});
+  const [serverError, setServerError] = useState(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+
+  if (review !== prevReview || productId !== prevProductId) {
     setPrevReview(review);
+    setPrevProductId(productId);
     setRating(review?.rating || 0);
     setTitle(review?.title || '');
     setBody(review?.body || '');
+    setClientErrors({});
+    setServerError(null);
+    setIsSuccess(false);
   }
-
-  const [clientErrors, setClientErrors] = useState({});
-  const [serverError, setServerError] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
 
   // Guest view
   if (!isAuthenticated) {
@@ -105,7 +111,7 @@ export default function ReviewForm({
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    setServerError('');
+    setServerError(null);
     setIsSuccess(false);
 
     const validationErrors = validate();
@@ -141,26 +147,15 @@ export default function ReviewForm({
         onSuccess(result);
       }
     } catch (err) {
-      // Map domain error codes to user-friendly messages while preserving specifics
-      let friendlyMessage = err?.message || 'Failed to submit review. Please try again.';
-
-      if (err?.code === 'REVIEW_PURCHASE_REQUIRED') {
-        friendlyMessage = 'Only verified buyers who have received this product can leave a review.';
-      } else if (err?.code === 'REVIEW_ALREADY_EXISTS') {
-        friendlyMessage = 'You have already submitted a review for this product.';
-      } else if (err?.code === 'REVIEW_ACCESS_DENIED') {
-        friendlyMessage = 'You are not authorized to update this review.';
-      } else if (err?.code === 'REVIEW_NOT_FOUND') {
-        friendlyMessage = 'This review could not be found.';
-      } else if (err?.code === 'VALIDATION_ERROR') {
-        friendlyMessage = err?.details?.[0]?.message || 'Please check your inputs and try again.';
-      }
-
-      setServerError(friendlyMessage);
+      setServerError(formatReviewError(err, isEditMode ? 'update' : 'submit'));
     } finally {
       setIsSubmitting(false);
     }
   };
+
+  const isPurchaseBlocked = Boolean(!isEditMode && serverError?.purchaseRequired);
+  const isWarningBanner =
+    serverError?.type === 'purchase_required' || serverError?.type === 'already_exists';
 
   return (
     <form
@@ -178,7 +173,9 @@ export default function ReviewForm({
             {isEditMode ? 'Edit Your Review' : 'Write a Review'}
           </h3>
           <p className="text-xs text-text-muted mt-0.5">
-            Share your experience with fellow outdoor enthusiasts
+            {isEditMode
+              ? 'Update your verified buyer review'
+              : 'Only verified buyers with a paid, delivered order for this product can submit a review.'}
           </p>
         </div>
 
@@ -210,12 +207,43 @@ export default function ReviewForm({
       {serverError && (
         <div
           role="alert"
-          className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium flex items-center gap-2"
+          className={cn(
+            'p-3.5 rounded-xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3',
+            isWarningBanner
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-rose-50 border-rose-200 text-rose-800'
+          )}
         >
-          <svg className="w-4 h-4 text-rose-600 shrink-0" fill="currentColor" viewBox="0 0 20 20">
-            <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
-          </svg>
-          {serverError}
+          <div className="flex items-start gap-2">
+            <svg
+              className={cn(
+                'w-4 h-4 shrink-0 mt-0.5',
+                isWarningBanner ? 'text-amber-600' : 'text-rose-600'
+              )}
+              fill="currentColor"
+              viewBox="0 0 20 20"
+            >
+              <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clipRule="evenodd" />
+            </svg>
+            <div className="space-y-0.5">
+              <p className="font-semibold">{serverError.message}</p>
+              {serverError.detail && (
+                <p className="text-[11px] opacity-90">{serverError.detail}</p>
+              )}
+            </div>
+          </div>
+
+          {serverError.requiresAuth && typeof onRequireAuth === 'function' && (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={onRequireAuth}
+              className="shrink-0 self-start sm:self-center"
+            >
+              Sign In
+            </Button>
+          )}
         </div>
       )}
 
@@ -335,7 +363,7 @@ export default function ReviewForm({
           variant="primary"
           size="md"
           loading={isSubmitting}
-          disabled={isSubmitting}
+          disabled={isSubmitting || isPurchaseBlocked}
         >
           {isEditMode ? 'Update Review' : 'Submit Review'}
         </Button>

@@ -51,6 +51,11 @@ export default function ProductPage({ productId }) {
   const [cartError, setCartError] = useState(null);
   const [activeTab, setActiveTab] = useState('description');
   const [showWriteForm, setShowWriteForm] = useState(false);
+  const [prevReviewProductId, setPrevReviewProductId] = useState(productId);
+  if (productId !== prevReviewProductId) {
+    setPrevReviewProductId(productId);
+    setShowWriteForm(false);
+  }
 
   const auth = useContext(AuthContext);
   const currentUser = auth?.user || null;
@@ -814,6 +819,9 @@ export default function ProductPage({ productId }) {
                 >
                   Customer Reviews
                 </h2>
+                <p className="text-xs text-[#66736D] mt-1">
+                  Verified buyers with a paid, delivered order can submit a review.
+                </p>
               </div>
 
               {!showWriteForm && (
@@ -993,3 +1001,4 @@ function RelatedProducts({ currentProductId, category }) {
 }
 
 ProductPage.RecentlyViewedContext = RecentlyViewedContext;
+ProductPage.AuthContext = AuthContext;

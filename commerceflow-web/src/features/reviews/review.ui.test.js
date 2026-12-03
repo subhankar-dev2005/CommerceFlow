@@ -9,6 +9,7 @@ import reviewFormModule from './ReviewForm.jsx';
 import reviewListModule from './ReviewList.jsx';
 import { useProductReviews } from './review.hooks.js';
 import { reviewService } from './review.service.js';
+import { formatReviewError, isReviewAuthError } from './review.utils.js';
 import { ApiError } from '../../lib/apiClient.js';
 
 const RatingStars = ratingStarsModule?.default || ratingStarsModule;
@@ -68,11 +69,16 @@ function createMockElement(tag, doc) {
         listeners[type] = listeners[type].filter((h) => h !== handler);
       }
     },
+    _listeners: listeners,
     dispatchEvent: (event) => {
       const type = event?.type;
-      if (listeners[type]) {
-        for (const h of listeners[type]) {
-          h(event);
+      const evt = { ...event, target: el };
+      for (let curr = el; curr; curr = curr.parentNode) {
+        evt.currentTarget = curr;
+        if (curr._listeners && curr._listeners[type]) {
+          for (const h of curr._listeners[type]) {
+            h(evt);
+          }
         }
       }
       return true;
@@ -539,6 +545,191 @@ describe('P1.2 Step 78.7 — Review UI Components & Interaction Layer Tests', ()
       assert.equal(caughtError.code, 'REVIEW_PURCHASE_REQUIRED');
       assert.equal(caughtError.status, 403);
     });
+
+    it('renders create-mode paid delivered order guidance and handles eligible submission success', async () => {
+      let submittedPayload = null;
+      let successResult = null;
+      reviewService.createReview = async (_pid, payload) => {
+        submittedPayload = payload;
+        return { ...SAMPLE_REVIEW, ...payload };
+      };
+
+      const { container, unmount } = await renderComponent(
+        React.createElement(ReviewForm, {
+          productId: TEST_PRODUCT_ID,
+          isAuthenticated: true,
+          onSuccess: (res) => {
+            successResult = res;
+          },
+        })
+      );
+
+      assert.ok(container.textContent.includes('paid, delivered order'));
+
+      const findEl = (node, pred) => {
+        if (!node) return null;
+        if (node.nodeType === 1 && pred(node)) return node;
+        for (const child of node.childNodes || []) {
+          const found = findEl(child, pred);
+          if (found) return found;
+        }
+        return null;
+      };
+      const getReactProps = (node) => {
+        const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'));
+        return key ? node[key] : {};
+      };
+
+      const star5 = findEl(container, (n) => n.getAttribute('aria-label') === '5 stars');
+      const titleInput = findEl(container, (n) => n.getAttribute('id') === 'review-title');
+      const bodyInput = findEl(container, (n) => n.getAttribute('id') === 'review-body');
+      const form = findEl(container, (n) => n.tagName === 'FORM');
+
+      await act(async () => {
+        star5.dispatchEvent({ type: 'click' });
+      });
+      await act(async () => {
+        titleInput.value = 'Summit Ready';
+        getReactProps(titleInput).onChange({ target: titleInput, currentTarget: titleInput });
+        bodyInput.value = 'Held up through heavy alpine winds.';
+        getReactProps(bodyInput).onChange({ target: bodyInput, currentTarget: bodyInput });
+      });
+      await act(async () => {
+        await getReactProps(form).onSubmit({ preventDefault: () => {} });
+      });
+
+      assert.deepEqual(submittedPayload, {
+        rating: 5,
+        title: 'Summit Ready',
+        body: 'Held up through heavy alpine winds.',
+      });
+      assert.ok(successResult);
+      assert.ok(container.textContent.includes('Thank you! Your verified review has been published.'));
+      await unmount();
+    });
+
+    it('renders backend message and qualifying-order explanation on 403 REVIEW_PURCHASE_REQUIRED without auth redirect', async () => {
+      let authPrompted = false;
+      reviewService.createReview = async () => {
+        throw new ApiError({
+          message: 'Only verified buyers who have received this product can leave a review',
+          status: 403,
+          code: 'REVIEW_PURCHASE_REQUIRED',
+        });
+      };
+
+      const { container, unmount } = await renderComponent(
+        React.createElement(ReviewForm, {
+          productId: TEST_PRODUCT_ID,
+          isAuthenticated: true,
+          onRequireAuth: () => {
+            authPrompted = true;
+          },
+        })
+      );
+
+      const findEl = (node, pred) => {
+        if (!node) return null;
+        if (node.nodeType === 1 && pred(node)) return node;
+        for (const child of node.childNodes || []) {
+          const found = findEl(child, pred);
+          if (found) return found;
+        }
+        return null;
+      };
+      const getReactProps = (node) => {
+        const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'));
+        return key ? node[key] : {};
+      };
+
+      const star4 = findEl(container, (n) => n.getAttribute('aria-label') === '4 stars');
+      const bodyInput = findEl(container, (n) => n.getAttribute('id') === 'review-body');
+      const form = findEl(container, (n) => n.tagName === 'FORM');
+
+      await act(async () => {
+        star4.dispatchEvent({ type: 'click' });
+      });
+      await act(async () => {
+        bodyInput.value = 'Testing unverified review rejection UX.';
+        getReactProps(bodyInput).onChange({ target: bodyInput, currentTarget: bodyInput });
+      });
+      await act(async () => {
+        await getReactProps(form).onSubmit({ preventDefault: () => {} });
+      });
+
+      const alertEl = findEl(container, (n) => n.getAttribute('role') === 'alert');
+      assert.ok(alertEl);
+      assert.ok(alertEl.textContent.includes('Only verified buyers who have received this product can leave a review'));
+      assert.ok(alertEl.textContent.includes('paid, delivered order'));
+      assert.equal(authPrompted, false);
+
+      const submitBtn = findEl(container, (n) => n.tagName === 'BUTTON' && n.getAttribute('type') === 'submit');
+      assert.equal(submitBtn.hasAttribute('disabled'), true);
+      await unmount();
+    });
+
+    it('prompts user to sign in and invokes onRequireAuth when submission returns 401 AUTH_TOKEN_REQUIRED', async () => {
+      let authPrompted = false;
+      reviewService.createReview = async () => {
+        throw new ApiError({
+          message: 'Authentication token is required',
+          status: 401,
+          code: 'AUTH_TOKEN_REQUIRED',
+        });
+      };
+
+      const { container, unmount } = await renderComponent(
+        React.createElement(ReviewForm, {
+          productId: TEST_PRODUCT_ID,
+          isAuthenticated: true,
+          onRequireAuth: () => {
+            authPrompted = true;
+          },
+        })
+      );
+
+      const findEl = (node, pred) => {
+        if (!node) return null;
+        if (node.nodeType === 1 && pred(node)) return node;
+        for (const child of node.childNodes || []) {
+          const found = findEl(child, pred);
+          if (found) return found;
+        }
+        return null;
+      };
+      const getReactProps = (node) => {
+        const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'));
+        return key ? node[key] : {};
+      };
+
+      const star5 = findEl(container, (n) => n.getAttribute('aria-label') === '5 stars');
+      const bodyInput = findEl(container, (n) => n.getAttribute('id') === 'review-body');
+      const form = findEl(container, (n) => n.tagName === 'FORM');
+
+      await act(async () => {
+        star5.dispatchEvent({ type: 'click' });
+      });
+      await act(async () => {
+        bodyInput.value = 'Testing expired session handling.';
+        getReactProps(bodyInput).onChange({ target: bodyInput, currentTarget: bodyInput });
+      });
+      await act(async () => {
+        await getReactProps(form).onSubmit({ preventDefault: () => {} });
+      });
+
+      const alertEl = findEl(container, (n) => n.getAttribute('role') === 'alert');
+      assert.ok(alertEl);
+      assert.ok(alertEl.textContent.includes('Authentication token is required'));
+      assert.ok(alertEl.textContent.includes('Please sign in'));
+
+      const signInBtn = findEl(alertEl, (n) => n.tagName === 'BUTTON' && n.textContent.includes('Sign In'));
+      assert.ok(signInBtn);
+      await act(async () => {
+        signInBtn.dispatchEvent({ type: 'click' });
+      });
+      assert.equal(authPrompted, true);
+      await unmount();
+    });
   });
 
   // =========================================================================
@@ -787,6 +978,45 @@ describe('P1.2 Step 78.7 — Review UI Components & Interaction Layer Tests', ()
       });
       assert.equal(deleteCalledId, TEST_REVIEW_ID);
       await unmount();
+    });
+  });
+
+  describe('formatReviewError & isReviewAuthError', () => {
+    it('distinguishes authentication errors from purchase-required and ownership 403 errors', () => {
+      const authErr = new ApiError({
+        message: 'Authentication token is required',
+        status: 401,
+        code: 'AUTH_TOKEN_REQUIRED',
+      });
+      assert.equal(isReviewAuthError(authErr), true);
+      const formattedAuth = formatReviewError(authErr);
+      assert.equal(formattedAuth.requiresAuth, true);
+      assert.equal(formattedAuth.purchaseRequired, false);
+
+      const purchaseErr = new ApiError({
+        message: 'Only verified buyers who have received this product can leave a review',
+        status: 403,
+        code: 'REVIEW_PURCHASE_REQUIRED',
+      });
+      assert.equal(isReviewAuthError(purchaseErr), false);
+      const formattedPurchase = formatReviewError(purchaseErr);
+      assert.equal(formattedPurchase.requiresAuth, false);
+      assert.equal(formattedPurchase.purchaseRequired, true);
+      assert.equal(
+        formattedPurchase.message,
+        'Only verified buyers who have received this product can leave a review'
+      );
+      assert.ok(formattedPurchase.detail.includes('paid, delivered order'));
+
+      const ownershipErr = new ApiError({
+        message: 'You are not authorized to delete this review',
+        status: 403,
+        code: 'REVIEW_ACCESS_DENIED',
+      });
+      const formattedOwnership = formatReviewError(ownershipErr, 'delete');
+      assert.equal(formattedOwnership.requiresAuth, false);
+      assert.equal(formattedOwnership.purchaseRequired, false);
+      assert.equal(formattedOwnership.message, 'You are not authorized to delete this review');
     });
   });
 });

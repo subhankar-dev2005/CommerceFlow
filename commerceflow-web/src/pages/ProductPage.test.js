@@ -299,11 +299,12 @@ describe('P1.2 Step 78.8 — ProductPage Review Integration Tests', () => {
     const rootEl = mockDoc.createElement('div');
     const root = createRoot(rootEl);
     const RVContext = ProductPage.RecentlyViewedContext;
+    const ProductAuthContext = ProductPage.AuthContext || AuthContext;
 
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          ProductAuthContext.Provider,
           {
             value: {
               isAuthenticated,
@@ -658,10 +659,11 @@ describe('P1.2 Step 78.8 — ProductPage Review Integration Tests', () => {
 
     // Re-render same product page component multiple times
     const RVContext = ProductPage.RecentlyViewedContext;
+    const ProductAuthContext = ProductPage.AuthContext || AuthContext;
     await act(async () => {
       root.render(
         React.createElement(
-          AuthContext.Provider,
+          ProductAuthContext.Provider,
           { value: { isAuthenticated: false, isLoading: false, user: null } },
           React.createElement(
             CartProvider,
@@ -709,6 +711,260 @@ describe('P1.2 Step 78.8 — ProductPage Review Integration Tests', () => {
     // Current product should be excluded from RecentlyViewedSection, but otherProduct should appear
     assert.ok(container.textContent.includes('Glacier Expedition Sleeping Bag'));
     assert.ok(container.textContent.includes('Recently Viewed'));
+    await unmount();
+  });
+
+  it('25. guest clicking Write a Review redirects to login while public reviews remain visible', async () => {
+    mockWin.location.href = '';
+
+    const { container, unmount } = await renderProductPage({
+      isAuthenticated: false,
+      user: null,
+    });
+
+    function findElements(node, predicate, result = []) {
+      if (!node) return result;
+      if (node.nodeType === 1 && predicate(node)) result.push(node);
+      if (node.childNodes) {
+        for (const child of node.childNodes) {
+          findElements(child, predicate, result);
+        }
+      }
+      return result;
+    }
+
+    assert.ok(container.textContent.includes('Bombproof shelter'));
+    assert.ok(container.textContent.includes('Verified buyers with a paid, delivered order can submit a review.'));
+
+    const writeBtn = findElements(
+      container,
+      (n) => n.tagName === 'BUTTON' && n.textContent.includes('Write a Review')
+    )[0];
+    assert.ok(writeBtn);
+
+    await act(async () => {
+      writeBtn.dispatchEvent({ type: 'click' });
+    });
+
+    assert.ok(mockWin.location.href.startsWith('/login?redirect='));
+    await unmount();
+  });
+
+  it('26. eligible authenticated buyer submits review via ProductPage and refreshes product metrics', async () => {
+    mockWin.location.href = '';
+    let createdPayload = null;
+    let productFetchCount = 0;
+
+    apiClient.get = async (endpoint) => {
+      if (endpoint === `products/${TEST_PRODUCT_ID}`) {
+        productFetchCount++;
+        return {
+          data: {
+            product: {
+              ...SAMPLE_PRODUCT,
+              ratingAverage: productFetchCount > 1 ? 4.9 : 4.6,
+              ratingCount: productFetchCount > 1 ? 85 : 84,
+            },
+          },
+        };
+      }
+      return { data: { products: [], pagination: {} } };
+    };
+
+    reviewService.createReview = async (_pid, payload) => {
+      createdPayload = payload;
+      return { ...SAMPLE_REVIEW, ...payload };
+    };
+
+    const { container, unmount } = await renderProductPage({
+      isAuthenticated: true,
+      user: { _id: TEST_USER_ID, name: 'Sarah Climber' },
+    });
+
+    function findElement(node, predicate) {
+      if (!node) return null;
+      if (node.nodeType === 1 && predicate(node)) return node;
+      for (const child of node.childNodes || []) {
+        const found = findElement(child, predicate);
+        if (found) return found;
+      }
+      return null;
+    }
+    function getReactProps(node) {
+      const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'));
+      return key ? node[key] : {};
+    }
+
+    const writeBtn = findElement(
+      container,
+      (n) => n.tagName === 'BUTTON' && n.textContent.includes('Write a Review')
+    );
+    assert.ok(writeBtn);
+    await act(async () => {
+      writeBtn.dispatchEvent({ type: 'click' });
+    });
+
+    const reviewSection = findElement(container, (n) => n.getAttribute('id') === 'customer-reviews');
+    assert.ok(reviewSection);
+    const star5 = findElement(reviewSection, (n) => n.getAttribute('aria-label') === '5 stars');
+    assert.ok(star5);
+    const bodyInput = findElement(reviewSection, (n) => n.getAttribute('id') === 'review-body');
+    const form = findElement(reviewSection, (n) => n.tagName === 'FORM');
+
+    await act(async () => {
+      star5.dispatchEvent({ type: 'click' });
+    });
+    await act(async () => {
+      bodyInput.value = 'Solid expedition shelter after three trips.';
+      getReactProps(bodyInput).onChange({ target: bodyInput, currentTarget: bodyInput });
+    });
+    await act(async () => {
+      await getReactProps(form).onSubmit({ preventDefault: () => {} });
+    });
+
+    assert.deepEqual(createdPayload, {
+      rating: 5,
+      title: '',
+      body: 'Solid expedition shelter after three trips.',
+    });
+    assert.ok(productFetchCount >= 2);
+    assert.ok(container.textContent.includes('85 verified reviews'));
+    await unmount();
+  });
+
+  it('27. ProductPage displays backend 403 REVIEW_PURCHASE_REQUIRED message and qualifying-order explanation without redirect', async () => {
+    mockWin.location.href = '';
+
+    reviewService.createReview = async () => {
+      throw new ApiError({
+        message: 'Only verified buyers who have received this product can leave a review',
+        status: 403,
+        code: 'REVIEW_PURCHASE_REQUIRED',
+      });
+    };
+
+    const { container, unmount } = await renderProductPage({
+      isAuthenticated: true,
+      user: { _id: TEST_USER_ID, name: 'Non Buyer' },
+    });
+
+    function findElement(node, predicate) {
+      if (!node) return null;
+      if (node.nodeType === 1 && predicate(node)) return node;
+      for (const child of node.childNodes || []) {
+        const found = findElement(child, predicate);
+        if (found) return found;
+      }
+      return null;
+    }
+    function getReactProps(node) {
+      const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'));
+      return key ? node[key] : {};
+    }
+
+    const writeBtn = findElement(
+      container,
+      (n) => n.tagName === 'BUTTON' && n.textContent.includes('Write a Review')
+    );
+    assert.ok(writeBtn);
+    await act(async () => {
+      writeBtn.dispatchEvent({ type: 'click' });
+    });
+
+    const reviewSection = findElement(container, (n) => n.getAttribute('id') === 'customer-reviews');
+    assert.ok(reviewSection);
+    const star5 = findElement(reviewSection, (n) => n.getAttribute('aria-label') === '5 stars');
+    assert.ok(star5);
+    const bodyInput = findElement(reviewSection, (n) => n.getAttribute('id') === 'review-body');
+    const form = findElement(reviewSection, (n) => n.tagName === 'FORM');
+
+    await act(async () => {
+      star5.dispatchEvent({ type: 'click' });
+    });
+    await act(async () => {
+      bodyInput.value = 'Trying to submit without a delivered order.';
+      getReactProps(bodyInput).onChange({ target: bodyInput, currentTarget: bodyInput });
+    });
+    await act(async () => {
+      await getReactProps(form).onSubmit({ preventDefault: () => {} });
+    });
+
+    const alertEl = findElement(reviewSection, (n) => n.getAttribute('role') === 'alert');
+    assert.ok(alertEl);
+    assert.ok(alertEl.textContent.includes('Only verified buyers who have received this product can leave a review'));
+    assert.ok(alertEl.textContent.includes('paid, delivered order'));
+    assert.equal(mockWin.location.href, '');
+    assert.ok(container.textContent.includes('Bombproof shelter'));
+    await unmount();
+  });
+
+  it('28. ProductPage prompts user to sign in on 401 authentication error during review submission', async () => {
+    mockWin.location.href = '';
+
+    reviewService.createReview = async () => {
+      throw new ApiError({
+        message: 'Authentication token is required',
+        status: 401,
+        code: 'AUTH_TOKEN_REQUIRED',
+      });
+    };
+
+    const { container, unmount } = await renderProductPage({
+      isAuthenticated: true,
+      user: { _id: TEST_USER_ID, name: 'Expired User' },
+    });
+
+    function findElement(node, predicate) {
+      if (!node) return null;
+      if (node.nodeType === 1 && predicate(node)) return node;
+      for (const child of node.childNodes || []) {
+        const found = findElement(child, predicate);
+        if (found) return found;
+      }
+      return null;
+    }
+    function getReactProps(node) {
+      const key = Object.keys(node).find((k) => k.startsWith('__reactProps$'));
+      return key ? node[key] : {};
+    }
+
+    const writeBtn = findElement(
+      container,
+      (n) => n.tagName === 'BUTTON' && n.textContent.includes('Write a Review')
+    );
+    assert.ok(writeBtn);
+    await act(async () => {
+      writeBtn.dispatchEvent({ type: 'click' });
+    });
+
+    const reviewSection = findElement(container, (n) => n.getAttribute('id') === 'customer-reviews');
+    assert.ok(reviewSection);
+    const star5 = findElement(reviewSection, (n) => n.getAttribute('aria-label') === '5 stars');
+    assert.ok(star5);
+    const bodyInput = findElement(reviewSection, (n) => n.getAttribute('id') === 'review-body');
+    const form = findElement(reviewSection, (n) => n.tagName === 'FORM');
+
+    await act(async () => {
+      star5.dispatchEvent({ type: 'click' });
+    });
+    await act(async () => {
+      bodyInput.value = 'Testing session expiry redirect prompt.';
+      getReactProps(bodyInput).onChange({ target: bodyInput, currentTarget: bodyInput });
+    });
+    await act(async () => {
+      await getReactProps(form).onSubmit({ preventDefault: () => {} });
+    });
+
+    const alertEl = findElement(reviewSection, (n) => n.getAttribute('role') === 'alert');
+    assert.ok(alertEl);
+    assert.ok(alertEl.textContent.includes('Please sign in'));
+
+    const signInBtn = findElement(alertEl, (n) => n.tagName === 'BUTTON' && n.textContent.includes('Sign In'));
+    assert.ok(signInBtn);
+    await act(async () => {
+      signInBtn.dispatchEvent({ type: 'click' });
+    });
+    assert.ok(mockWin.location.href.startsWith('/login?redirect='));
     await unmount();
   });
 });

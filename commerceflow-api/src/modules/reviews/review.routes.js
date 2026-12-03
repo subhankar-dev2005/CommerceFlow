@@ -1,5 +1,6 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   createReview,
@@ -19,13 +20,13 @@ const router = Router({ mergeParams: true });
 router.post(
   "/",
   authMiddleware,
+  csrfMiddleware,
   validate(createReviewSchema),
   createReview
 );
 
 router.get(
   "/",
-  authMiddleware,
   validate(reviewQuerySchema),
   getReviews
 );
@@ -33,6 +34,7 @@ router.get(
 router.patch(
   "/:reviewId",
   authMiddleware,
+  csrfMiddleware,
   validate(updateReviewSchema),
   updateReview
 );
@@ -40,6 +42,7 @@ router.patch(
 router.delete(
   "/:reviewId",
   authMiddleware,
+  csrfMiddleware,
   validate(reviewParamsSchema),
   deleteReview
 );

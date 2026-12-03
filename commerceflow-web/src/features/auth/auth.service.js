@@ -79,6 +79,10 @@ export async function getCurrentUser() {
           err?.code === 'AUTH_TOKEN_EXPIRED' ||
           err?.code === 'INVALID_AUTH_TOKEN' ||
           err?.code === 'AUTH_TOKEN_REVOKED' ||
+          err?.code === 'REFRESH_TOKEN_REQUIRED' ||
+          err?.code === 'REFRESH_TOKEN_EXPIRED' ||
+          err?.code === 'INVALID_REFRESH_TOKEN' ||
+          err?.code === 'TOKEN_REUSE_DETECTED' ||
           err?.code === 'USER_NOT_FOUND' ||
           err?.code === 'ACCOUNT_DEACTIVATED' ||
           err?.code === 'UNAUTHORIZED' ||

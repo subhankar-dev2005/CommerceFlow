@@ -150,7 +150,14 @@ export function AuthProvider({ children }) {
   // Refresh current user profile from server
   const refreshUser = useCallback(async () => {
     const { user: currentUser } = await apiGetCurrentUser();
-    setUser(currentUser);
+    if (currentUser) {
+      setUser(currentUser);
+      setIsAuthenticated(true);
+      setError(null);
+    } else {
+      setUser(null);
+      setIsAuthenticated(false);
+    }
     return currentUser;
   }, []);
 

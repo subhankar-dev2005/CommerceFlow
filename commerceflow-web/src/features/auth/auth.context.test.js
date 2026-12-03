@@ -1038,4 +1038,84 @@ describe("auth.context.jsx — React Provider & MFA Lifecycle", () => {
     assert.strictEqual(currentAuthContext.isAuthenticated, false);
     assert.strictEqual(currentAuthContext.user, null);
   });
+
+  it("handles 401 AUTH_TOKEN_REQUIRED from /users/me on mount as clean signed-out state", async () => {
+    let meCalls = 0;
+    apiClient.get = async (url) => {
+      if (url === "/users/me") {
+        meCalls++;
+        throw new ApiError({
+          message: "Authentication token is required",
+          status: 401,
+          code: "AUTH_TOKEN_REQUIRED",
+        });
+      }
+      return { data: {} };
+    };
+
+    await mountProvider();
+
+    assert.strictEqual(meCalls, 1);
+    assert.strictEqual(currentAuthContext.isLoading, false);
+    assert.strictEqual(currentAuthContext.isAuthenticated, false);
+    assert.strictEqual(currentAuthContext.user, null);
+    assert.strictEqual(currentAuthContext.error, null);
+  });
+
+  it("restores authenticated session on mount when /users/me succeeds", async () => {
+    const activeUser = {
+      id: "cust-restored-1",
+      email: "restored@example.com",
+      role: "customer",
+      name: "Restored Customer",
+    };
+    apiClient.get = async (url) => {
+      if (url === "/users/me") {
+        return { success: true, data: { user: activeUser } };
+      }
+      return { data: {} };
+    };
+
+    await mountProvider();
+
+    assert.strictEqual(currentAuthContext.isLoading, false);
+    assert.strictEqual(currentAuthContext.isAuthenticated, true);
+    assert.deepStrictEqual(currentAuthContext.user, activeUser);
+    assert.strictEqual(currentAuthContext.error, null);
+  });
+
+  it("clears user and isAuthenticated when refreshUser hits expired refresh token 401", async () => {
+    const activeUser = {
+      id: "cust-exp-1",
+      email: "expiring@example.com",
+      role: "customer",
+    };
+    let expired = false;
+    apiClient.get = async (url) => {
+      if (url === "/users/me") {
+        if (expired) {
+          throw new ApiError({
+            message: "Refresh token has expired",
+            status: 401,
+            code: "REFRESH_TOKEN_EXPIRED",
+          });
+        }
+        return { success: true, data: { user: activeUser } };
+      }
+      return { data: {} };
+    };
+
+    await mountProvider();
+    assert.strictEqual(currentAuthContext.isAuthenticated, true);
+
+    expired = true;
+    let refreshedUser;
+    await act(async () => {
+      refreshedUser = await currentAuthContext.refreshUser();
+    });
+
+    assert.strictEqual(refreshedUser, null);
+    assert.strictEqual(currentAuthContext.isAuthenticated, false);
+    assert.strictEqual(currentAuthContext.user, null);
+  });
 });
