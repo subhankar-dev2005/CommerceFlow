@@ -44,12 +44,24 @@ describe("Review Routes Integration Tests", () => {
       expect(response.body.success).toBe(false);
     });
 
-    it("21. GET /api/v1/products/:productId/reviews rejects unauthenticated requests with 401", async () => {
+    it("21. GET /api/v1/products/:productId/reviews allows public unauthenticated requests", async () => {
+      vi.spyOn(Product, "exists").mockResolvedValue({ _id: productId });
+      vi.spyOn(Review, "countDocuments").mockResolvedValue(0);
+      const mockFind = {
+        sort: vi.fn().mockReturnThis(),
+        skip: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        populate: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue([])
+      };
+      vi.spyOn(Review, "find").mockReturnValue(mockFind);
+
       const response = await request(app)
         .get(`/api/v1/products/${productId}/reviews`);
 
-      expect(response.status).toBe(401);
-      expect(response.body.success).toBe(false);
+      expect(response.status).toBe(200);
+      expect(response.body.success).toBe(true);
     });
 
     it("31. PATCH /api/v1/products/:productId/reviews/:reviewId rejects unauthenticated requests with 401", async () => {
@@ -140,6 +152,23 @@ describe("Review Routes Integration Tests", () => {
       expect(response.body.data.review.rating).toBe(5);
       expect(response.body.data.review.isVerifiedBuyer).toBe(true);
     });
+
+    it("rejects authenticated non-verified buyers with 403 REVIEW_PURCHASE_REQUIRED", async () => {
+      vi.spyOn(Product, "findById").mockResolvedValue({ _id: productId });
+      vi.spyOn(reviewService, "findQualifyingOrder").mockResolvedValue({
+        eligible: false,
+        order: null
+      });
+
+      const response = await request(app)
+        .post(`/api/v1/products/${productId}/reviews`)
+        .set("Authorization", `Bearer ${validToken}`)
+        .send({ rating: 5, title: "Unverified", body: "Tried without purchase." });
+
+      expect(response.status).toBe(403);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("REVIEW_PURCHASE_REQUIRED");
+    });
   });
 
   describe("GET /api/v1/products/:productId/reviews", () => {
@@ -184,6 +213,70 @@ describe("Review Routes Integration Tests", () => {
       expect(response.body.success).toBe(true);
       expect(response.body.data.reviews).toHaveLength(1);
       expect(response.body.data.pagination.totalReviews).toBe(1);
+    });
+
+    it("allows unauthenticated non-empty reviews retrieval with 200", async () => {
+      vi.spyOn(Product, "exists").mockResolvedValue({ _id: productId });
+      vi.spyOn(Review, "countDocuments").mockResolvedValue(1);
+
+      const mockFind = {
+        sort: vi.fn().mockReturnThis(),
+        skip: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        populate: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue([
+          {
+            _id: reviewId,
+            product: productId,
+            user: { _id: userId, name: "Customer One" },
+            rating: 5,
+            body: "Publicly readable review.",
+            isVerifiedBuyer: true,
+            status: "published"
+          }
+        ])
+      };
+      vi.spyOn(Review, "find").mockReturnValue(mockFind);
+
+      const response = await request(app)
+        .get(`/api/v1/products/${productId}/reviews`);
+
+      expect(response.status).toBe(200);
+      expect(response.body.success).toBe(true);
+      expect(response.body.data.reviews).toHaveLength(1);
+      expect(response.body.data.pagination.totalReviews).toBe(1);
+    });
+
+    it("rejects unauthenticated malformed productId with 400 VALIDATION_ERROR", async () => {
+      const response = await request(app)
+        .get("/api/v1/products/invalid-id/reviews");
+
+      expect(response.status).toBe(400);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("VALIDATION_ERROR");
+    });
+
+    it("returns 404 PRODUCT_NOT_FOUND for nonexistent product without auth", async () => {
+      vi.spyOn(Product, "exists").mockResolvedValue(null);
+
+      const response = await request(app)
+        .get(`/api/v1/products/${productId}/reviews`);
+
+      expect(response.status).toBe(404);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("PRODUCT_NOT_FOUND");
+    });
+
+    it("returns 500 INTERNAL_SERVER_ERROR on unexpected database failure", async () => {
+      vi.spyOn(Product, "exists").mockRejectedValue(new Error("Database failure"));
+
+      const response = await request(app)
+        .get(`/api/v1/products/${productId}/reviews`);
+
+      expect(response.status).toBe(500);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("INTERNAL_SERVER_ERROR");
     });
   });
 
@@ -237,6 +330,23 @@ describe("Review Routes Integration Tests", () => {
       expect(response.body.success).toBe(true);
       expect(response.body.data.review.rating).toBe(4);
     });
+
+    it("rejects updating another user's review with 403 REVIEW_ACCESS_DENIED", async () => {
+      vi.spyOn(Review, "findOne").mockResolvedValue({
+        _id: reviewId,
+        product: productId,
+        user: new mongoose.Types.ObjectId("507f1f77bcf86cd799439099")
+      });
+
+      const response = await request(app)
+        .patch(`/api/v1/products/${productId}/reviews/${reviewId}`)
+        .set("Authorization", `Bearer ${validToken}`)
+        .send({ rating: 4, title: "Updated" });
+
+      expect(response.status).toBe(403);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("REVIEW_ACCESS_DENIED");
+    });
   });
 
   describe("DELETE /api/v1/products/:productId/reviews/:reviewId", () => {
@@ -265,6 +375,68 @@ describe("Review Routes Integration Tests", () => {
       expect(response.status).toBe(200);
       expect(response.body.success).toBe(true);
       expect(response.body.data.reviewId).toBe(reviewId);
+    });
+
+    it("rejects deleting another user's review with 403 REVIEW_ACCESS_DENIED", async () => {
+      vi.spyOn(Review, "findOne").mockResolvedValue({
+        _id: reviewId,
+        product: productId,
+        user: new mongoose.Types.ObjectId("507f1f77bcf86cd799439099")
+      });
+
+      const response = await request(app)
+        .delete(`/api/v1/products/${productId}/reviews/${reviewId}`)
+        .set("Authorization", `Bearer ${validToken}`);
+
+      expect(response.status).toBe(403);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("REVIEW_ACCESS_DENIED");
+    });
+  });
+
+  describe("CSRF Protection for Cookie-Authenticated Review Mutations", () => {
+    it("rejects cookie-authenticated POST without X-CommerceFlow-Client header with 403 CSRF_HEADER_MISSING", async () => {
+      const response = await request(app)
+        .post(`/api/v1/products/${productId}/reviews`)
+        .set("Cookie", `auth_token=${validToken}`)
+        .set("Origin", "http://localhost:5173")
+        .send({ rating: 5, body: "Missing CSRF client header test." });
+
+      expect(response.status).toBe(403);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("CSRF_HEADER_MISSING");
+    });
+
+    it("rejects cookie-authenticated POST from untrusted origin with 403 CSRF_ORIGIN_INVALID", async () => {
+      const response = await request(app)
+        .post(`/api/v1/products/${productId}/reviews`)
+        .set("Cookie", `auth_token=${validToken}`)
+        .set("Origin", "https://attacker.example.com")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ rating: 5, body: "Untrusted origin test." });
+
+      expect(response.status).toBe(403);
+      expect(response.body.success).toBe(false);
+      expect(response.body.error.code).toBe("CSRF_ORIGIN_INVALID");
+    });
+
+    it("rejects cookie-authenticated PATCH and DELETE without X-CommerceFlow-Client header with 403 CSRF_HEADER_MISSING", async () => {
+      const patchRes = await request(app)
+        .patch(`/api/v1/products/${productId}/reviews/${reviewId}`)
+        .set("Cookie", `auth_token=${validToken}`)
+        .set("Origin", "http://localhost:5173")
+        .send({ rating: 4 });
+
+      expect(patchRes.status).toBe(403);
+      expect(patchRes.body.error.code).toBe("CSRF_HEADER_MISSING");
+
+      const deleteRes = await request(app)
+        .delete(`/api/v1/products/${productId}/reviews/${reviewId}`)
+        .set("Cookie", `auth_token=${validToken}`)
+        .set("Origin", "http://localhost:5173");
+
+      expect(deleteRes.status).toBe(403);
+      expect(deleteRes.body.error.code).toBe("CSRF_HEADER_MISSING");
     });
   });
 });

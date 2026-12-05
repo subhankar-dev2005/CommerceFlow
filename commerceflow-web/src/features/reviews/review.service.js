@@ -8,7 +8,7 @@ import {
 /**
  * Customer Reviews & Ratings API Service
  * Encapsulates all communication with the verified-buyer reviews backend endpoints.
- * All review endpoints require authentication, handled transparently by the shared apiClient.
+ * Public review listing (GET) is accessible without authentication; write endpoints require auth, handled transparently by the shared apiClient.
  */
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;

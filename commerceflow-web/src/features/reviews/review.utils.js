@@ -172,3 +172,141 @@ export function normalizeReviewList(response) {
     pagination,
   };
 }
+
+const REVIEW_AUTH_ERROR_CODES = new Set([
+  'AUTH_TOKEN_REQUIRED',
+  'AUTH_TOKEN_EXPIRED',
+  'INVALID_AUTH_TOKEN',
+  'AUTH_REQUIRED',
+  'SESSION_EXPIRED',
+]);
+
+/**
+ * Determines whether an API error represents a missing, expired, or invalid authentication session.
+ *
+ * @param {any} err
+ * @returns {boolean}
+ */
+export function isReviewAuthError(err) {
+  return Boolean(err && (err.status === 401 || REVIEW_AUTH_ERROR_CODES.has(err.code)));
+}
+
+/**
+ * Classifies and formats review mutation errors into actionable UI feedback without hiding backend messages.
+ *
+ * @param {any} err
+ * @param {'submit'|'update'|'delete'} [action='submit']
+ * @returns {{
+ *   type: 'auth'|'purchase_required'|'already_exists'|'access_denied'|'not_found'|'csrf'|'validation'|'forbidden'|'error',
+ *   code: string,
+ *   message: string,
+ *   detail: string,
+ *   requiresAuth: boolean,
+ *   purchaseRequired: boolean
+ * }}
+ */
+export function formatReviewError(err, action = 'submit') {
+  const code = typeof err?.code === 'string' ? err.code : '';
+  const backendMessage = typeof err?.message === 'string' ? err.message.trim() : '';
+
+  if (isReviewAuthError(err)) {
+    return {
+      type: 'auth',
+      code,
+      message: backendMessage || 'Authentication is required to continue.',
+      detail: 'Please sign in to submit or manage your review.',
+      requiresAuth: true,
+      purchaseRequired: false,
+    };
+  }
+
+  if (code === 'REVIEW_PURCHASE_REQUIRED') {
+    return {
+      type: 'purchase_required',
+      code,
+      message: backendMessage || 'Only verified buyers who have received this product can leave a review.',
+      detail: 'A qualifying paid, delivered order containing this product is required before submitting a review.',
+      requiresAuth: false,
+      purchaseRequired: true,
+    };
+  }
+
+  if (code === 'REVIEW_ALREADY_EXISTS') {
+    return {
+      type: 'already_exists',
+      code,
+      message: backendMessage || 'You have already submitted a review for this product.',
+      detail: 'You can edit or delete your existing review in the list below.',
+      requiresAuth: false,
+      purchaseRequired: false,
+    };
+  }
+
+  if (code === 'REVIEW_ACCESS_DENIED') {
+    const fallback =
+      action === 'delete'
+        ? 'You are not authorized to delete this review.'
+        : 'You are not authorized to update this review.';
+    return {
+      type: 'access_denied',
+      code,
+      message: backendMessage || fallback,
+      detail: '',
+      requiresAuth: false,
+      purchaseRequired: false,
+    };
+  }
+
+  if (code === 'REVIEW_NOT_FOUND') {
+    return {
+      type: 'not_found',
+      code,
+      message: backendMessage || 'This review could not be found.',
+      detail: '',
+      requiresAuth: false,
+      purchaseRequired: false,
+    };
+  }
+
+  if (code.startsWith('CSRF_')) {
+    return {
+      type: 'csrf',
+      code,
+      message: backendMessage || 'Security verification failed.',
+      detail: 'Please refresh the page and sign in again before trying again.',
+      requiresAuth: false,
+      purchaseRequired: false,
+    };
+  }
+
+  if (code === 'VALIDATION_ERROR') {
+    return {
+      type: 'validation',
+      code,
+      message: err?.details?.[0]?.message || backendMessage || 'Please check your inputs and try again.',
+      detail: '',
+      requiresAuth: false,
+      purchaseRequired: false,
+    };
+  }
+
+  if (err?.status === 403) {
+    return {
+      type: 'forbidden',
+      code,
+      message: backendMessage || 'You do not have permission to perform this action.',
+      detail: '',
+      requiresAuth: false,
+      purchaseRequired: false,
+    };
+  }
+
+  return {
+    type: 'error',
+    code,
+    message: backendMessage || `Failed to ${action} review. Please try again.`,
+    detail: '',
+    requiresAuth: false,
+    purchaseRequired: false,
+  };
+}
