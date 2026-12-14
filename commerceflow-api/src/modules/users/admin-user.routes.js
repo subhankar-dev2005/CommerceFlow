@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import { authRateLimitMiddleware } from "../../common/middleware/auth-rate-limit.middleware.js";
 import {
@@ -18,8 +19,9 @@ import {
 
 const router = Router();
 
-// Every admin-user management endpoint strictly requires valid admin credentials
-router.use(authMiddleware, authorize("admin"));
+// Every admin-user management endpoint strictly requires valid admin credentials and CSRF defense
+// Placed before per-route rate limiters so forged CSRF requests cannot exhaust POST / quota
+router.use(authMiddleware, authorize("admin"), csrfMiddleware);
 
 // List users with pagination, bounded limit, search, role and status filtering
 router.get("/", validate(getAdminUsersSchema), getAdminUsers);

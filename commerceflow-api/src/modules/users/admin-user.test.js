@@ -304,6 +304,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "New System Admin",
           email: "newadmin@example.com",
@@ -339,6 +341,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Role Test",
           email: "roletest@example.com",
@@ -364,6 +368,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Duplicate User",
           email: "existing@example.com",
@@ -379,6 +385,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Short Pass Admin",
           email: "shortpass@example.com",
@@ -406,6 +414,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Verified Admin",
           email: "verified@example.com",
@@ -462,6 +472,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${adminId2}/status`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(res.status).toBe(200);
@@ -476,6 +488,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${adminId2}/status`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(res.status).toBe(409);
@@ -491,6 +505,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${adminId2}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "customer" });
 
       expect(res.status).toBe(409);
@@ -506,6 +522,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const deactRes = await request(app)
         .patch(`/api/v1/admin/users/${adminId1}/status`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(deactRes.status).toBe(400);
@@ -515,6 +533,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const demoteRes = await request(app)
         .patch(`/api/v1/admin/users/${adminId1}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "customer" });
 
       expect(demoteRes.status).toBe(400);
@@ -525,6 +545,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${customerId}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "moderator" });
 
       expect(res.status).toBe(400);
@@ -536,6 +558,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${customerId}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "admin" });
 
       expect(res.status).toBe(200);
@@ -560,6 +584,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Logged Admin",
           email: "logged@example.com",
@@ -598,6 +624,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${adminId2}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "super_admin" });
 
       expect(res.status).toBe(403);
@@ -629,6 +657,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${superAdminId}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "admin" });
 
       expect(res.status).toBe(403);
@@ -660,6 +690,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${superAdminId}/status`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(res.status).toBe(403);
@@ -694,6 +726,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${adminId2}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${superAdminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "super_admin" });
 
       expect(res.status).toBe(200);
@@ -724,6 +758,8 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${superAdminId}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${superAdminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "admin" });
 
       expect(res.status).toBe(409);
@@ -762,11 +798,95 @@ describe("Production Admin User Management Security & Lifecycle Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${anotherSuperAdminId}/status`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${superAdminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(res.status).toBe(409);
       expect(res.body.success).toBe(false);
       expect(res.body.error.code).toBe("CANNOT_DEACTIVATE_LAST_SUPER_ADMIN");
+    });
+  });
+
+  describe("27-28. Admin User Mutation CSRF Protection & Rate-Limit Preservation", () => {
+    beforeEach(() => {
+      vi.spyOn(User, "findById").mockResolvedValue({
+        _id: adminId1,
+        email: "admin1@example.com",
+        role: "admin",
+        isActive: true
+      });
+    });
+
+    it("27. rejects cookie-authenticated POST /api/v1/admin/users CSRF attacks before consuming authRateLimitMiddleware quota", async () => {
+      vi.spyOn(User, "findOne").mockResolvedValue(null);
+      vi.spyOn(bcrypt, "hash").mockResolvedValue("hashed-password-123");
+      vi.spyOn(User, "create").mockResolvedValue({
+        _id: adminId2,
+        name: "Post-CSRF Admin",
+        email: "postcsrf@example.com",
+        role: "admin",
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+
+      // Exceed authRateLimitMiddleware limit (10) with forged/missing-header CSRF requests
+      for (let i = 0; i < 12; i += 1) {
+        const forgedRes = await request(app)
+          .post("/api/v1/admin/users")
+          .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+          .set("Origin", "http://localhost:5173")
+          .send({
+            name: "Forged Admin",
+            email: "forged@example.com",
+            password: "AdminPassword123!"
+          });
+
+        expect(forgedRes.status).toBe(403);
+        expect(forgedRes.body.error.code).toBe("CSRF_HEADER_MISSING");
+      }
+
+      // Legitimate admin mutation must still succeed with 201 (rate limiter was NOT consumed)
+      const validRes = await request(app)
+        .post("/api/v1/admin/users")
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send({
+          name: "Post-CSRF Admin",
+          email: "postcsrf@example.com",
+          password: "AdminPassword123!"
+        });
+
+      expect(validRes.status).toBe(201);
+      expect(validRes.body.success).toBe(true);
+    });
+
+    it("28. preserves Bearer-only compatibility on admin user mutations without cookies or X-CommerceFlow-Client", async () => {
+      vi.spyOn(User, "findOne").mockResolvedValue(null);
+      vi.spyOn(bcrypt, "hash").mockResolvedValue("hashed-password-123");
+      vi.spyOn(User, "create").mockResolvedValue({
+        _id: adminId2,
+        name: "Bearer Admin",
+        email: "beareradmin@example.com",
+        role: "admin",
+        isActive: true,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+
+      const res = await request(app)
+        .post("/api/v1/admin/users")
+        .set("Authorization", `Bearer ${adminToken1}`)
+        .send({
+          name: "Bearer Admin",
+          email: "beareradmin@example.com",
+          password: "AdminPassword123!"
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.success).toBe(true);
     });
   });
 });

@@ -21,6 +21,7 @@ import {
 } from "./order.validator.js";
 
 import adminMiddleware from "../../common/middleware/admin.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 
 const router = Router();
 
@@ -49,6 +50,7 @@ router.patch(
   "/:orderId/status",
   authMiddleware,
   adminMiddleware,
+  csrfMiddleware,
   validate(updateOrderStatusSchema),
   updateOrderStatus
 );
@@ -64,6 +66,7 @@ router.put(
   "/:orderId/shipment",
   authMiddleware,
   adminMiddleware,
+  csrfMiddleware,
   validate(updateShipmentSchema),
   updateShipment
 );

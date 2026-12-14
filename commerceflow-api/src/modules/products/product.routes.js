@@ -5,6 +5,7 @@ import { z } from "zod";
 import validate from "../../common/middleware/validate.middleware.js";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorizeRoles from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import { catalogRateLimitMiddleware } from "../../common/middleware/auth-rate-limit.middleware.js";
 
 import getProduct from "./get-product.controller.js";
@@ -55,6 +56,7 @@ router.post(
   "/",
   authMiddleware,
   authorizeRoles("admin"),
+  csrfMiddleware,
   validate(createProductSchema),
   createProduct
 );
@@ -70,6 +72,7 @@ router.patch(
   "/:id",
   authMiddleware,
   authorizeRoles("admin"),
+  csrfMiddleware,
   validate(updateProductSchema),
   updateProduct
 );
@@ -78,6 +81,7 @@ router.delete(
   "/:id",
   authMiddleware,
   authorizeRoles("admin"),
+  csrfMiddleware,
   validate(productIdSchema),
   deleteProduct
 );

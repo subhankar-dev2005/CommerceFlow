@@ -426,6 +426,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const approveRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ adminNote: "Approved for inspection" });
       expect(approveRes.status).toBe(200);
       expect(approveRes.body.data.return.status).toBe("approved");
@@ -434,6 +436,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const receiveRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ adminNote: "Package arrived at warehouse" });
       expect(receiveRes.status).toBe(200);
       expect(receiveRes.body.data.return.status).toBe("received");
@@ -442,6 +446,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const completeRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ adminNote: "Restocked item" });
       expect(completeRes.status).toBe(200);
       expect(completeRes.body.data.return.status).toBe("completed");
@@ -475,6 +481,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const illegalComplete = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({});
       expect(illegalComplete.status).toBe(400);
       expect(illegalComplete.body.error.code).toBe("INVALID_RETURN_STATUS_TRANSITION");
@@ -483,6 +491,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const rejectRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/reject`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ rejectionReason: "Outside policy" });
       expect(rejectRes.status).toBe(200);
 
@@ -490,6 +500,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const illegalApprove = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({});
       expect(illegalApprove.status).toBe(400);
       expect(illegalApprove.body.error.code).toBe("INVALID_RETURN_STATUS_TRANSITION");
@@ -501,6 +513,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/returns/${dummyReturnId}/approve`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({});
 
       expect(res.status).toBe(403);
@@ -606,6 +620,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/reject`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ rejectionReason: "Items opened" });
 
       const checkProduct = await Product.findById(product._id);
@@ -698,13 +714,19 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       const completeRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       expect(completeRes.status).toBe(200);
 
@@ -760,13 +782,19 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       const completeRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       expect(completeRes.status).toBe(200);
 
@@ -816,13 +844,19 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       const checkProduct = await Product.findById(product._id);
       expect(checkProduct.stock).toBe(30); // ROOT STOCK MUST NEVER CHANGE!
@@ -870,10 +904,14 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       // Now physically delete the variant subdocument
       await Product.updateOne(
@@ -884,7 +922,9 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       // Attempting to complete must fail safely
       const completeRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       expect(completeRes.status).toBe(422);
       expect(completeRes.body.error.code).toBe("VARIANT_SUBDOCUMENT_MISSING");
@@ -924,13 +964,19 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       const returnDoc = await Return.findById(returnId);
 
@@ -968,19 +1014,27 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       // Fire two concurrent completion requests simultaneously
       const [res1, res2] = await Promise.all([
         request(app)
           .patch(`/api/v1/admin/returns/${returnId}/complete`)
-          .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`),
+          .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+          .set("Origin", "http://localhost:5173")
+          .set("X-CommerceFlow-Client", "web"),
         request(app)
           .patch(`/api/v1/admin/returns/${returnId}/complete`)
           .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+          .set("Origin", "http://localhost:5173")
+          .set("X-CommerceFlow-Client", "web")
       ]);
 
       expect(res1.status).toBe(200);
@@ -1014,7 +1068,9 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       const res = await request(app)
         .patch(`/api/v1/admin/returns/${returnDoc._id}/complete`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       expect(res.status).toBe(404);
       expect(res.body.error.code).toBe("PRODUCT_NOT_FOUND");
@@ -1051,13 +1107,19 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/receive`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/complete`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       const auditLogs = await AdminAuditLog.find({
         "metadata.returnId": returnId
@@ -1167,7 +1229,9 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       const res = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       // Primary business operation MUST succeed with 200
       expect(res.status).toBe(200);
@@ -1228,6 +1292,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/reject`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ rejectionReason: "Outside 14-day discretionary window" });
 
       // Primary business operation MUST succeed with 200
@@ -1285,7 +1351,9 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
 
       const res = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
 
       expect(res.status).toBe(500);
       expect(auditSpy).not.toHaveBeenCalled();
@@ -1324,6 +1392,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/reject`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ rejectionReason: "Invalid return reason" });
 
       expect(res.status).toBe(500);
@@ -1357,7 +1427,9 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       // Transition to approved first
       const approveRes = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/approve`)
-        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`);
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web");
       expect(approveRes.status).toBe(200);
 
       // Now spy on audit log before attempting invalid rejection
@@ -1367,6 +1439,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const illegalReject = await request(app)
         .patch(`/api/v1/admin/returns/${returnId}/reject`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ rejectionReason: "Attempt rejection on approved return" });
 
       expect(illegalReject.status).toBe(400);

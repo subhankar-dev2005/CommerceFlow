@@ -537,4 +537,234 @@ describe("User Role Authentication & Authorization Security Tests", () => {
       expect(res.body.success).toBe(true);
     });
   });
+
+  describe("I. Admin, Product & Order-Admin Mutation Route CSRF Protection", () => {
+    const objectId = "507f1f77bcf86cd799439066";
+
+    beforeEach(() => {
+      vi.spyOn(User, "findById").mockImplementation(async (id) => {
+        if (id === adminId) {
+          return {
+            _id: adminId,
+            name: "Admin User",
+            email: "admin@example.com",
+            role: "admin",
+            isActive: true,
+            tokenVersion: 0
+          };
+        }
+        if (id === superAdminId) {
+          return {
+            _id: superAdminId,
+            name: "Super Admin",
+            email: "superadmin@example.com",
+            role: "super_admin",
+            isActive: true,
+            tokenVersion: 0
+          };
+        }
+        return {
+          _id: customerId,
+          name: "Jane Customer",
+          email: "customer@example.com",
+          role: "customer",
+          isActive: true,
+          tokenVersion: 0
+        };
+      });
+    });
+
+    it("rejects cookie-authenticated admin, product, and order-admin mutations lacking X-CommerceFlow-Client: web with 403 CSRF_HEADER_MISSING", async () => {
+      const adminMutationTargets = [
+        { method: "patch", path: `/api/v1/orders/${objectId}/status`, body: { status: "processing" } },
+        { method: "put", path: `/api/v1/orders/${objectId}/shipment`, body: { trackingNumber: "TRK123" } },
+        { method: "post", path: "/api/v1/products", body: {} },
+        { method: "patch", path: `/api/v1/products/${objectId}`, body: {} },
+        { method: "delete", path: `/api/v1/products/${objectId}` },
+        { method: "post", path: "/api/v1/admin/products", body: {} },
+        { method: "patch", path: `/api/v1/admin/products/${objectId}/status`, body: { isActive: false } },
+        { method: "post", path: "/api/v1/admin/products/import/preview", body: {} },
+        { method: "patch", path: "/api/v1/admin/categories/electronics", body: {} },
+        { method: "post", path: "/api/v1/admin/brands", body: {} },
+        { method: "post", path: "/api/v1/admin/banners", body: {} },
+        { method: "post", path: "/api/v1/admin/campaigns", body: {} },
+        { method: "post", path: "/api/v1/admin/coupons", body: {} },
+        { method: "post", path: "/api/v1/admin/inventory/adjust", body: {} },
+        { method: "patch", path: `/api/v1/admin/returns/${objectId}/approve`, body: {} },
+        { method: "post", path: `/api/v1/admin/refunds/${objectId}/retry`, body: {} },
+        { method: "patch", path: `/api/v1/admin/reviews/${objectId}/status`, body: {} },
+        { method: "patch", path: "/api/v1/admin/settings", body: {} },
+        { method: "patch", path: `/api/v1/admin/customers/${customerId}/status`, body: { isActive: false } },
+        { method: "post", path: "/api/v1/admin/users", body: {} }
+      ];
+
+      for (const target of adminMutationTargets) {
+        let reqBuilder = request(app)[target.method](target.path)
+          .set("Cookie", `auth_token=${adminToken}`)
+          .set("Origin", "http://localhost:5173");
+
+        if (target.body !== undefined) {
+          reqBuilder = reqBuilder.send(target.body);
+        }
+
+        const res = await reqBuilder;
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error.code).toBe("CSRF_HEADER_MISSING");
+      }
+    });
+
+    it("rejects cookie-authenticated admin, product, and order-admin mutations from untrusted Origin with 403 CSRF_ORIGIN_INVALID", async () => {
+      const untrustedTargets = [
+        { method: "patch", path: `/api/v1/orders/${objectId}/status`, body: { status: "processing" } },
+        { method: "patch", path: `/api/v1/products/${objectId}`, body: { name: "Tampered" } },
+        { method: "patch", path: "/api/v1/admin/settings", body: { storeName: "Tampered" } },
+        { method: "post", path: "/api/v1/admin/users", body: {} }
+      ];
+
+      for (const target of untrustedTargets) {
+        const res = await request(app)[target.method](target.path)
+          .set("Cookie", `auth_token=${adminToken}`)
+          .set("Origin", "https://attacker.example.com")
+          .set("X-CommerceFlow-Client", "web")
+          .send(target.body);
+
+        expect(res.status).toBe(403);
+        expect(res.body.success).toBe(false);
+        expect(res.body.error.code).toBe("CSRF_ORIGIN_INVALID");
+      }
+    });
+
+    it("permits cookie-authenticated admin mutations with trusted Origin and X-CommerceFlow-Client: web through authz and validation", async () => {
+      vi.spyOn(User, "findOneAndUpdate").mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue({
+          _id: customerId,
+          name: "Jane Customer",
+          email: "customer@example.com",
+          role: "customer",
+          isActive: false,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        })
+      });
+
+      const customerStatusRes = await request(app)
+        .patch(`/api/v1/admin/customers/${customerId}/status`)
+        .set("Cookie", `auth_token=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ isActive: false });
+
+      expect(customerStatusRes.status).toBe(200);
+      expect(customerStatusRes.body.success).toBe(true);
+
+      const orderValidationRes = await request(app)
+        .patch(`/api/v1/orders/${objectId}/status`)
+        .set("Cookie", `auth_token=${adminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ status: "invalid-status" });
+
+      expect(orderValidationRes.status).toBe(400);
+      expect(orderValidationRes.body.error.code).toBe("VALIDATION_ERROR");
+    });
+
+    it("preserves Bearer-only admin compatibility without cookies or X-CommerceFlow-Client header", async () => {
+      vi.spyOn(User, "findOneAndUpdate").mockReturnValue({
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue({
+          _id: customerId,
+          name: "Jane Customer",
+          email: "customer@example.com",
+          role: "customer",
+          isActive: true,
+          createdAt: new Date(),
+          updatedAt: new Date()
+        })
+      });
+
+      const res = await request(app)
+        .patch(`/api/v1/admin/customers/${customerId}/status`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ isActive: true });
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+
+      const orderRes = await request(app)
+        .patch(`/api/v1/orders/${objectId}/status`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({ status: "invalid-status" });
+
+      expect(orderRes.status).toBe(400);
+      expect(orderRes.body.error.code).toBe("VALIDATION_ERROR");
+    });
+
+    it("keeps non-admin rejections and preserved adminMiddleware role semantics intact", async () => {
+      const adminSubrouterRes = await request(app)
+        .patch(`/api/v1/admin/customers/${customerId}/status`)
+        .set("Cookie", `auth_token=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ isActive: false });
+
+      expect(adminSubrouterRes.status).toBe(403);
+      expect(adminSubrouterRes.body.error.code).toBe("FORBIDDEN");
+
+      const orderAdminCustomerRes = await request(app)
+        .patch(`/api/v1/orders/${objectId}/status`)
+        .set("Cookie", `auth_token=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ status: "processing" });
+
+      expect(orderAdminCustomerRes.status).toBe(403);
+      expect(orderAdminCustomerRes.body.error.code).toBe("ADMIN_ACCESS_REQUIRED");
+
+      // Preserve existing adminMiddleware role === "admin" behavior on order routes
+      const orderSuperAdminRes = await request(app)
+        .patch(`/api/v1/orders/${objectId}/status`)
+        .set("Cookie", `auth_token=${superAdminToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
+        .send({ status: "processing" });
+
+      expect(orderSuperAdminRes.status).toBe(403);
+      expect(orderSuperAdminRes.body.error.code).toBe("ADMIN_ACCESS_REQUIRED");
+    });
+
+    it("preserves public GETs, immutable audit-log 405, retired MFA 410, webhook exemption, and untouched customer order route", async () => {
+      const publicBannerImgRes = await request(app).get("/api/v1/admin/banners/images/invalid.txt");
+      expect(publicBannerImgRes.status).toBe(400);
+
+      const auditPostRes = await request(app)
+        .post("/api/v1/admin/audit-logs")
+        .set("Cookie", `auth_token=${adminToken}`)
+        .send({ eventType: "FAKE_EVENT" });
+      expect(auditPostRes.status).toBe(405);
+      expect(auditPostRes.body.error.code).toBe("METHOD_NOT_ALLOWED");
+
+      const retiredMfaRes = await request(app)
+        .post("/api/v1/users/admin/mfa/setup")
+        .set("Cookie", `auth_token=${adminToken}`)
+        .send({});
+      expect(retiredMfaRes.status).toBe(410);
+      expect(retiredMfaRes.body.error.code).toBe("MFA_FEATURE_DISABLED");
+
+      const webhookRes = await request(app)
+        .post("/api/v1/payments/webhook")
+        .set("Content-Type", "application/json")
+        .send({ event: "payment.captured" });
+      expect(webhookRes.status).toBe(400);
+      expect(webhookRes.body.error.code).toBe("MISSING_WEBHOOK_SIGNATURE");
+
+      const customerOrderRes = await request(app)
+        .post("/api/v1/orders")
+        .set("Cookie", `auth_token=${customerToken}`)
+        .send({});
+      expect(customerOrderRes.status).toBe(400);
+      expect(customerOrderRes.body.error.code).toBe("VALIDATION_ERROR");
+    });
+  });
 });

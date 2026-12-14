@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   createCampaign,
@@ -20,8 +21,8 @@ import {
 
 const router = Router();
 
-// Enforce authentication and administrator authorization
-router.use(authMiddleware, authorize("admin"));
+// Enforce authentication, administrator authorization, and CSRF defense
+router.use(authMiddleware, authorize("admin"), csrfMiddleware);
 
 // Create a new promotional campaign
 router.post("/", validate(createCampaignSchema), createCampaign);

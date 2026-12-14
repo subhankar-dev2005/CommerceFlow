@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   getStoreSettings,
@@ -13,8 +14,8 @@ import { updateStoreSettingsSchema, uploadLogoSchema } from "./store-settings.va
 
 const router = Router();
 
-// Protect all admin settings endpoints with authentication and admin role authorization
-router.use(authMiddleware, authorize("admin"));
+// Protect all admin settings endpoints with authentication, admin role authorization, and CSRF defense
+router.use(authMiddleware, authorize("admin"), csrfMiddleware);
 
 // Retrieve current persisted settings and safe diagnostics
 router.get("/", getStoreSettings);

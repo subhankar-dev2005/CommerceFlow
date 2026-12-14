@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   adminListRefunds,
@@ -18,9 +19,10 @@ import {
 
 const router = Router();
 
-// All admin refund routes require authentication and admin authorization
+// All admin refund routes require authentication, admin authorization, and CSRF defense
 router.use(authMiddleware);
 router.use(authorize("admin"));
+router.use(csrfMiddleware);
 
 // List refunds
 router.get("/", validate(getRefundsQuerySchema), adminListRefunds);

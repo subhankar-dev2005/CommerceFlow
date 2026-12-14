@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../../common/middleware/auth.middleware.js";
 import authorize from "../../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../../common/middleware/csrf.middleware.js";
 import validate from "../../../common/middleware/validate.middleware.js";
 import {
   downloadImportTemplate,
@@ -15,8 +16,8 @@ import {
 
 const router = Router();
 
-// Strictly protect all bulk import operations with authentication and admin role authorization
-router.use(authMiddleware, authorize("admin"));
+// Strictly protect all bulk import operations with authentication, admin role authorization, and CSRF defense
+router.use(authMiddleware, authorize("admin"), csrfMiddleware);
 
 // 1. Download template (CSV or XLSX)
 router.get("/template", downloadImportTemplate);

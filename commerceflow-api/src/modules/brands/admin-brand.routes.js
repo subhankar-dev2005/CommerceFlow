@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   getAdminBrands,
@@ -18,8 +19,8 @@ import {
 
 const router = Router();
 
-// Protect all admin brand endpoints with authentication and admin authorization
-router.use(authMiddleware, authorize("admin"));
+// Protect all admin brand endpoints with authentication, admin authorization, and CSRF defense
+router.use(authMiddleware, authorize("admin"), csrfMiddleware);
 
 // List brands with search, pagination, and filters
 router.get("/", validate(getBrandsQuerySchema), getAdminBrands);

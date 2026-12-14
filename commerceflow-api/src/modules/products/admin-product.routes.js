@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   getAdminProducts,
@@ -26,8 +27,11 @@ const router = Router();
 // Protect all admin product routes with auth and admin role authorization
 router.use(authMiddleware, authorize("admin"));
 
-// Bulk product import operations (template, preview, confirm, error report)
+// Bulk product import operations (template, preview, confirm, error report — enforces csrfMiddleware internally)
 router.use("/import", bulkImportRoutes);
+
+// Enforce CSRF protection on cookie-authenticated admin product mutations
+router.use(csrfMiddleware);
 
 // List products across entire catalog with admin filters
 router.get("/", validate(getAdminProductsSchema), getAdminProducts);

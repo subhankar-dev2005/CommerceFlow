@@ -279,6 +279,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Second Admin",
           email: "admin2@example.com",
@@ -325,6 +327,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${adminId2}/status`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(res.status).toBe(200);
@@ -360,6 +364,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/users/${customerId}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "admin" });
 
       expect(res.status).toBe(200);
@@ -378,6 +384,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res1 = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Duplicate User",
           email: "duplicate@example.com",
@@ -399,6 +407,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res2 = await request(app)
         .patch(`/api/v1/admin/users/${adminId1}/role`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ role: "customer" });
 
       expect(res2.status).toBe(400);
@@ -434,6 +444,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/users")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           name: "Created Admin",
           email: "created@example.com",
@@ -970,6 +982,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .patch("/api/v1/admin/products/507f1f77bcf86cd799439020/status")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(res.status).toBe(200);
@@ -1017,6 +1031,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .post("/api/v1/admin/inventory/adjust")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           productId: "507f1f77bcf86cd799439021",
           adjustment: 5,
@@ -1056,6 +1072,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .patch(`/api/v1/admin/customers/${customerId}/status`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: false });
 
       expect(res.status).toBe(200);
@@ -1076,6 +1094,8 @@ describe("Production Administrative Audit Logging & Read API Tests", () => {
       const res = await request(app)
         .patch("/api/v1/admin/products/507f1f77bcf86cd799439099/status")
         .set("Cookie", `${AUTH_COOKIE_NAME}=${adminToken1}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({ isActive: true });
 
       expect(res.status).toBe(404);

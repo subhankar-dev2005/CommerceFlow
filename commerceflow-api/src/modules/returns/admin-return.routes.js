@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   adminGetReturns,
@@ -23,7 +24,7 @@ import { initiateReturnRefundSchema } from "../refunds/refund.validator.js";
 
 const router = Router();
 
-router.use(authMiddleware, authorize("admin"));
+router.use(authMiddleware, authorize("admin"), csrfMiddleware);
 
 router.get("/", validate(adminGetReturnsSchema), adminGetReturns);
 router.get("/:returnId", validate(getReturnByIdSchema), adminGetReturnById);

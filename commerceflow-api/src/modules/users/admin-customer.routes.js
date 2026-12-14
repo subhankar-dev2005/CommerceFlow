@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   getAdminCustomers,
@@ -15,8 +16,8 @@ import {
 
 const router = Router();
 
-// Protect all admin customer endpoints with auth and admin role authorization
-router.use(authMiddleware, authorize("admin"));
+// Protect all admin customer endpoints with auth, admin role authorization, and CSRF defense
+router.use(authMiddleware, authorize("admin"), csrfMiddleware);
 
 // List customers with pagination, search, status, and sorting
 router.get("/", validate(getAdminCustomersSchema), getAdminCustomers);

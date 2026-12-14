@@ -1,6 +1,7 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
 import authorize from "../../common/middleware/authorize.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   getAdminBanners,
@@ -30,9 +31,10 @@ const router = Router();
 // Public banner image delivery endpoint (accessible without admin session for static img tags)
 router.get("/images/:filename", validate(bannerFilenameParamSchema), serveBannerImage);
 
-// Protect all admin banner endpoints with authentication and admin role authorization
+// Protect all admin banner endpoints with authentication, admin role authorization, and CSRF defense
 router.use(authMiddleware);
 router.use(authorize("admin"));
+router.use(csrfMiddleware);
 
 // List admin banners
 router.get("/", validate(getAdminBannersSchema), getAdminBanners);
