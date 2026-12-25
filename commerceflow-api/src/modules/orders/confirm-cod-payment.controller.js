@@ -33,6 +33,24 @@ export async function confirmCodPayment(req, res, next) {
       );
     }
 
+    if (order.checkoutState === "in_progress") {
+      throw new AppError(
+        "Cannot confirm payment for an order with checkout in progress",
+        400,
+        [],
+        "ORDER_CHECKOUT_IN_PROGRESS"
+      );
+    }
+
+    if (order.checkoutState === "compensation_pending") {
+      throw new AppError(
+        "Cannot confirm payment for an order requiring reconciliation",
+        400,
+        [],
+        "ORDER_COMPENSATION_PENDING"
+      );
+    }
+
     if (order.payment?.provider !== "cod") {
       throw new AppError(
         "Order payment provider is not Cash on Delivery",
@@ -73,6 +91,7 @@ export async function confirmCodPayment(req, res, next) {
       {
         _id: orderId,
         status: { $ne: "cancelled" },
+        checkoutState: { $nin: ["in_progress", "compensation_pending"] },
         "payment.provider": "cod",
         "payment.status": { $nin: ["paid", "refunded"] }
       },
@@ -107,6 +126,24 @@ export async function confirmCodPayment(req, res, next) {
           400,
           [],
           "ORDER_CANCELLED"
+        );
+      }
+
+      if (latestOrder.checkoutState === "in_progress") {
+        throw new AppError(
+          "Cannot confirm payment for an order with checkout in progress",
+          400,
+          [],
+          "ORDER_CHECKOUT_IN_PROGRESS"
+        );
+      }
+
+      if (latestOrder.checkoutState === "compensation_pending") {
+        throw new AppError(
+          "Cannot confirm payment for an order requiring reconciliation",
+          400,
+          [],
+          "ORDER_COMPENSATION_PENDING"
         );
       }
 

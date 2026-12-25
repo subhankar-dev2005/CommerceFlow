@@ -625,7 +625,7 @@ Creates a Razorpay payment order for an existing customer order. The payable amo
 ``
 
 **Common error codes:**
-* `400 Bad Request`: `ORDER_CANCELLED`, `ORDER_ALREADY_PAID`, `INVALID_ID`
+* `400 Bad Request`: `ORDER_CANCELLED`, `COD_ORDER_ONLINE_PAYMENT_PROHIBITED`, `UNSUPPORTED_PAYMENT_PROVIDER`, `ORDER_CHECKOUT_IN_PROGRESS`, `ORDER_COMPENSATION_PENDING`, `ORDER_ALREADY_PAID`, `ORDER_ALREADY_REFUNDED`, `UPI_DISABLED`, `INVALID_ID`
 * `401 Unauthorized`: `UNAUTHORIZED`
 * `404 Not Found`: `ORDER_NOT_FOUND`
 
@@ -669,9 +669,34 @@ Verifies a captured payment via Razorpay signature verification and marks the or
 ``
 
 **Common error codes:**
-* `400 Bad Request`: `ORDER_CANCELLED`, `INVALID_RAZORPAY_ORDER`, `INVALID_PAYMENT_SIGNATURE`, `PAYMENT_ORDER_MISMATCH`, `PAYMENT_AMOUNT_MISMATCH`, `PAYMENT_NOT_CAPTURED`, `VALIDATION_ERROR`, `INVALID_ID`
+* `400 Bad Request`: `ORDER_CANCELLED`, `COD_ORDER_ONLINE_PAYMENT_PROHIBITED`, `UNSUPPORTED_PAYMENT_PROVIDER`, `ORDER_CHECKOUT_IN_PROGRESS`, `ORDER_COMPENSATION_PENDING`, `ORDER_ALREADY_REFUNDED`, `INVALID_RAZORPAY_ORDER`, `INVALID_PAYMENT_SIGNATURE`, `PAYMENT_ORDER_MISMATCH`, `PAYMENT_AMOUNT_MISMATCH`, `PAYMENT_NOT_CAPTURED`, `VALIDATION_ERROR`, `INVALID_ID`
 * `401 Unauthorized`: `UNAUTHORIZED`
 * `404 Not Found`: `ORDER_NOT_FOUND`
+
+### Public Payment Methods Availability
+
+**GET** `/settings/payment-methods`
+
+Returns non-sensitive storefront payment-method availability flags derived from `StoreSettings` (`codEnabled`, `upiEnabled`) without exposing payment credentials.
+
+**Authentication:** None (Public endpoint).
+
+**Success:** `200 OK`
+
+```json
+{
+  "success": true,
+  "message": "Public payment methods retrieved successfully",
+  "data": {
+    "cod": { "enabled": true, "name": "Cash on Delivery" },
+    "upi": { "enabled": true, "name": "UPI" },
+    "card": { "enabled": true, "name": "Credit / Debit Card" },
+    "netbanking": { "enabled": true, "name": "Net Banking" },
+    "wallet": { "enabled": true, "name": "Wallets" }
+  },
+  "requestId": "req-123"
+}
+```
 
 ### Razorpay Webhook
 
@@ -862,14 +887,24 @@ Creates a new customer order from active items in the authenticated customer's c
 ```json
 {
   "addressId": "507f1f77bcf86cd799439011",
-  "couponCode": "SUMMER10"
+  "couponCode": "SUMMER10",
+  "paymentMethod": "online",
+  "directPurchase": {
+    "productId": "507f1f77bcf86cd799439013",
+    "quantity": 1,
+    "variantId": "var_tent_olive_4p"
+  },
+  "idempotencyKey": "buynow-550e8400-e29b-41d4-a716-446655440000"
 }
 ```
 
 **Parameters & Constraints:**
 * `addressId` (string, required): 24-character hexadecimal MongoDB ObjectId of a shipping address owned by the authenticated customer.
 * `couponCode` (string, optional): Promotional coupon code (3 to 20 alphanumeric characters, hyphens, and underscores). Case-insensitive and trimmed.
-* Strict validation: client-supplied financial amounts, subtotals, discounts, totals, prices, or line item fields are rejected or ignored.
+* `directPurchase` (object, optional): Single-item direct purchase ("Buy Now") payload `{ productId, quantity?, variantId? }`. Resolves price, variant, and stock strictly from MongoDB without reading or clearing the customer's cart.
+* `paymentMethod` (string, optional, default `"online"`): `"online"`, `"card"`, `"upi"`, or `"cod"`. Enforced against `StoreSettings` (`codEnabled`, `upiEnabled`). `"cod"` creates the order with `payment.provider: "cod"`.
+* `idempotencyKey` (string, optional, or `Idempotency-Key` header): 8–128 characters `[A-Za-z0-9_:-]`. Deduplicates retries against active orders using a per-user unique partial index and rejects conflicting payloads with `409 IDEMPOTENCY_KEY_MISMATCH`.
+* Strict validation: client-supplied financial amounts, subtotals, discounts, totals, prices, or arbitrary fields are rejected.
 
 **Variant Commerce Pipeline Guarantees (P1.6):**
 1. **Live Variant Resolution**: Each line item in the customer's cart is re-verified against live catalog documents in MongoDB.
@@ -982,11 +1017,12 @@ Creates a new customer order from active items in the authenticated customer's c
 ```
 
 **Common error codes:**
-* `400 Bad Request`: `VALIDATION_ERROR` (malformed payload, invalid ObjectId, invalid couponCode format, unknown fields).
+* `400 Bad Request`: `VALIDATION_ERROR` (malformed payload, invalid ObjectId, invalid couponCode/idempotencyKey format, unknown fields).
+* `400 Bad Request`: `COD_DISABLED`, `UPI_DISABLED` (requested payment method is disabled in `StoreSettings`).
 * `400 Bad Request`: `CART_EMPTY` (customer cart has no items).
 * `400 Bad Request`: `INSUFFICIENT_STOCK` (requested quantity exceeds variant stock or product stock).
-* `400 Bad Request`: `VARIANT_REQUIRED` (cart line contains a variant-enabled product without a selected `variantId`).
-* `400 Bad Request`: `PRODUCT_HAS_NO_VARIANTS` (cart line specified a `variantId` for a simple product).
+* `400 Bad Request`: `VARIANT_REQUIRED` (cart/direct line contains a variant-enabled product without a selected `variantId`).
+* `400 Bad Request`: `PRODUCT_HAS_NO_VARIANTS` (cart/direct line specified a `variantId` for a simple product).
 * `400 Bad Request`: `VARIANT_INACTIVE` (selected product variant is deactivated).
 * `400 Bad Request`: `COUPON_INACTIVE`, `COUPON_NOT_STARTED`, `COUPON_EXPIRED`, `COUPON_USAGE_LIMIT_REACHED`, `COUPON_USER_USAGE_LIMIT_REACHED`, `COUPON_MINIMUM_SUBTOTAL_NOT_MET`, `COUPON_PRODUCT_NOT_APPLICABLE`, `COUPON_CATEGORY_NOT_APPLICABLE`.
 * `401 Unauthorized`: `AUTH_TOKEN_REQUIRED` (missing or invalid Bearer token).
@@ -994,6 +1030,7 @@ Creates a new customer order from active items in the authenticated customer's c
 * `404 Not Found`: `PRODUCT_NOT_FOUND` (product no longer active or found in catalog).
 * `404 Not Found`: `VARIANT_NOT_FOUND` (specified `variantId` does not exist on the product).
 * `404 Not Found`: `COUPON_NOT_FOUND` (coupon code does not exist).
+* `409 Conflict`: `IDEMPOTENCY_KEY_MISMATCH`, `ORDER_MUTATION_IN_PROGRESS`, `ORDER_COMPENSATION_PENDING`.
 
 ---
 

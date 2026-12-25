@@ -130,6 +130,12 @@ const paymentSchema = new mongoose.Schema(
       required: true
     },
 
+    method: {
+      type: String,
+      enum: ["card", "upi", "netbanking", "wallet", "cod", "online", "other"],
+      default: "online"
+    },
+
     status: {
       type: String,
       enum: [
@@ -611,6 +617,18 @@ const orderSchema = new mongoose.Schema(
     refundReservations: {
       type: [refundReservationSchema],
       default: []
+    },
+
+    idempotencyKey: {
+      type: String,
+      trim: true,
+      default: null
+    },
+
+    idempotencyPayloadHash: {
+      type: String,
+      default: null,
+      select: false
     }
   },
   {
@@ -622,6 +640,8 @@ orderSchema.set("toJSON", {
   transform: function (doc, ret) {
     delete ret.checkoutCompensation;
     delete ret.cancellationRestoration;
+    delete ret.idempotencyKey;
+    delete ret.idempotencyPayloadHash;
     return ret;
   }
 });
@@ -654,6 +674,20 @@ orderSchema.index({
   "payment.status": 1,
   createdAt: -1
 });
+
+orderSchema.index(
+  {
+    user: 1,
+    idempotencyKey: 1
+  },
+  {
+    unique: true,
+    partialFilterExpression: {
+      idempotencyKey: { $type: "string" },
+      status: { $ne: "cancelled" }
+    }
+  }
+);
 
 
 const Order = mongoose.model(

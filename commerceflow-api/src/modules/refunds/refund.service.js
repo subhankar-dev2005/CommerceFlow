@@ -111,6 +111,24 @@ export async function initiateReturnRefund({
     throw new AppError("Associated order not found", 404, [], "ORDER_NOT_FOUND");
   }
 
+  if (order.payment?.provider === "cod") {
+    throw new AppError(
+      "Automated Razorpay refund cannot be issued for a Cash on Delivery order",
+      400,
+      [],
+      "COD_REFUND_NOT_SUPPORTED"
+    );
+  }
+
+  if (order.payment?.provider && order.payment.provider !== "razorpay") {
+    throw new AppError(
+      `Automated gateway refund is not supported for payment provider "${order.payment.provider}"`,
+      400,
+      [],
+      "UNSUPPORTED_REFUND_PROVIDER"
+    );
+  }
+
   if (order.payment.status !== "paid" && order.payment.status !== "refunded") {
     throw new AppError(
       `Cannot refund an order with payment status "${order.payment.status}". Payment must be "paid".`,

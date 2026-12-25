@@ -1,8 +1,15 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useCart } from '../features/cart/useCart.js';
 import { useAddress } from '../features/address/useAddress.js';
 import { useOrder } from '../features/orders/useOrder.js';
 import { usePayment } from '../features/payments/usePayment.js';
+import {
+  getBuyNowIntent,
+  clearBuyNowIntent,
+  rotateBuyNowIdempotencyKey,
+} from '../features/checkout/buyNow.storage.js';
+import { getProductById } from '../features/products/product.service.js';
+import { getPublicPaymentMethods } from '../features/admin/adminSettings.service.js';
 import { formatPrice, normalizeOrderFinancials } from '../lib/utils.js';
 import Container from '../components/Container.jsx';
 import Button from '../components/Button.jsx';
@@ -50,19 +57,149 @@ export default function CheckoutPage() {
   // Retain placed order document once created so subsequent retries never recreate order
   const [placedOrder, setPlacedOrder] = useState(null);
 
+  // Payment method selection & backend availability
+  const [availableMethods, setAvailableMethods] = useState({
+    cod: { enabled: true },
+    upi: { enabled: true },
+    card: { enabled: true },
+    netbanking: { enabled: true },
+    wallet: { enabled: true },
+  });
+  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('online');
+
   // Synchronous mutex ref to reliably prevent duplicate submissions
   const isSubmittingRef = useRef(false);
 
-  const items = cart?.items || [];
-  const isCartEmpty = !cartLoading && items.length === 0 && !placedOrder;
+  // Direct Purchase (Buy Now) Detection & State
+  const isBuyNowRequested =
+    typeof window !== 'undefined'
+      ? new URLSearchParams(window.location.search).get('buyNow') === '1'
+      : false;
 
-  // Pre-check for detectable stock conflicts from authoritative cart response
+  const [buyNowIntent, setBuyNowIntentState] = useState(() =>
+    isBuyNowRequested ? getBuyNowIntent() : null
+  );
+  const isBuyNowMode = Boolean(isBuyNowRequested && buyNowIntent);
+  const isBuyNowIntentMissing = Boolean(isBuyNowRequested && !buyNowIntent && !placedOrder);
+
+  const [directProduct, setDirectProduct] = useState(null);
+  const [directProductLoading, setDirectProductLoading] = useState(false);
+  const [directProductError, setDirectProductError] = useState(null);
+
+  useEffect(() => {
+    if (isBuyNowMode && buyNowIntent?.productId && !directProduct && !placedOrder) {
+      let isCancelled = false;
+      setDirectProductLoading(true);
+      setDirectProductError(null);
+
+      getProductById(buyNowIntent.productId)
+        .then((prod) => {
+          if (!isCancelled) {
+            if (!prod || prod.isActive === false) {
+              setDirectProductError(new Error('This product is no longer available in our catalog.'));
+            } else {
+              setDirectProduct(prod);
+            }
+          }
+        })
+        .catch((err) => {
+          if (!isCancelled) {
+            setDirectProductError(err);
+          }
+        })
+        .finally(() => {
+          if (!isCancelled) {
+            setDirectProductLoading(false);
+          }
+        });
+
+      return () => {
+        isCancelled = true;
+      };
+    }
+  }, [isBuyNowMode, buyNowIntent?.productId, directProduct, placedOrder]);
+
+  useEffect(() => {
+    let isMounted = true;
+    getPublicPaymentMethods()
+      .then((methods) => {
+        if (isMounted && methods) {
+          setAvailableMethods(methods);
+          setSelectedPaymentMethod((prev) => {
+            if (methods.cod?.enabled === false && prev === 'cod') return 'online';
+            if (methods.upi?.enabled === false && prev === 'upi') return 'online';
+            return prev;
+          });
+        }
+      })
+      .catch(() => {
+        // Retain safe defaults on transient failure; backend remains authoritative
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
+  const cartItems = cart?.items || [];
+  const items = isBuyNowMode
+    ? directProduct
+      ? [
+          {
+            _id: directProduct._id,
+            product: directProduct,
+            quantity: buyNowIntent.quantity,
+            variantId: buyNowIntent.variantId || null,
+          },
+        ]
+      : []
+    : cartItems;
+  const isCartEmpty = isBuyNowMode ? false : !cartLoading && items.length === 0 && !placedOrder;
+
   const conflictItems = items.filter((item) => {
     const p = item.product;
-    if (!p || !p.isActive) return true;
-    return p.stock < item.quantity || p.stock <= 0;
+    if (!p || p.isActive === false) return true;
+    if (item.variantId) {
+      const variant = Array.isArray(p.variants)
+        ? p.variants.find((v) => v && v.variantId === item.variantId)
+        : null;
+      if (!variant || variant.isActive === false) return true;
+      return typeof variant.stock !== 'number' || variant.stock < item.quantity || variant.stock <= 0;
+    }
+    return typeof p.stock !== 'number' || p.stock < item.quantity || p.stock <= 0;
   });
   const hasStockConflicts = conflictItems.length > 0;
+
+  const buyNowItem = items[0];
+  const buyNowVariant =
+    buyNowItem?.variantId && Array.isArray(buyNowItem?.product?.variants)
+      ? buyNowItem.product.variants.find((v) => v && v.variantId === buyNowItem.variantId) || null
+      : null;
+  const buyNowUnitPrice = buyNowItem
+    ? buyNowVariant && typeof buyNowVariant.price === 'number'
+      ? buyNowVariant.price
+      : Number(buyNowItem.product?.price ?? 0)
+    : 0;
+  const buyNowSubtotal = buyNowUnitPrice * (buyNowIntent?.quantity || 0);
+
+  const activeTotals = isBuyNowMode
+    ? {
+        subtotal: buyNowSubtotal,
+        totalQuantity: buyNowIntent ? buyNowIntent.quantity : 0,
+        itemCount: 1,
+        total: buyNowSubtotal,
+      }
+    : totals;
+
+  // Lock payment method selection once an order has been persisted on the server
+  const isPaymentMethodLocked = Boolean(placedOrder?._id);
+  const effectivePaymentMethod = isPaymentMethodLocked
+    ? placedOrder.payment?.provider === 'cod'
+      ? 'cod'
+      : placedOrder.payment?.method === 'upi'
+      ? 'upi'
+      : 'online'
+    : selectedPaymentMethod;
 
   const defaultAddress = addresses.find((addr) => addr.isDefault);
   const isUserSelectionValid = Boolean(
@@ -106,7 +243,8 @@ export default function CheckoutPage() {
       !selectedAddressId ||
       isSubmittingRef.current ||
       orderMutating ||
-      cartLoading ||
+      (!isBuyNowMode && cartLoading) ||
+      (isBuyNowMode && directProductLoading) ||
       addressLoading ||
       hasStockConflicts
     ) {
@@ -125,19 +263,66 @@ export default function CheckoutPage() {
       setCheckoutState('creating_order');
 
       try {
-        const activeCouponCode = (coupon && coupon.isValid && coupon.code) ? coupon.code : null;
-        targetOrder = await createOrder(selectedAddressId, activeCouponCode);
-        setPlacedOrder(targetOrder);
-        refreshCart().catch(() => {});
+        if (isBuyNowMode) {
+          const directPayload = {
+            productId: buyNowIntent.productId,
+            quantity: buyNowIntent.quantity,
+          };
+          if (buyNowIntent.variantId) {
+            directPayload.variantId = buyNowIntent.variantId;
+          }
+          targetOrder = await createOrder(
+            selectedAddressId,
+            null,
+            directPayload,
+            selectedPaymentMethod,
+            buyNowIntent.idempotencyKey || null
+          );
+          setPlacedOrder(targetOrder);
+          clearBuyNowIntent();
+        } else {
+          const activeCouponCode = coupon && coupon.isValid && coupon.code ? coupon.code : null;
+          targetOrder = await createOrder(
+            selectedAddressId,
+            activeCouponCode,
+            null,
+            selectedPaymentMethod
+          );
+          setPlacedOrder(targetOrder);
+          refreshCart().catch(() => {});
+        }
       } catch (err) {
         isSubmittingRef.current = false;
         setCheckoutState('idle');
-        refreshCart().catch(() => {});
+        if (!isBuyNowMode) {
+          refreshCart().catch(() => {});
+        }
 
         if (err?.code === 'NETWORK_ERROR' || err?.status === 0) {
           setAmbiguousNetworkError(true);
           setErrorMessage(
             'Connection interrupted: We could not confirm if your order was created on the server. Please check your Orders page or refresh to verify before trying again.'
+          );
+          return;
+        }
+
+        if (isBuyNowMode && err?.code !== 'ORDER_MUTATION_IN_PROGRESS') {
+          const rotated = rotateBuyNowIdempotencyKey();
+          if (rotated) {
+            setBuyNowIntentState(rotated);
+          }
+        }
+
+        if (err?.code === 'COD_DISABLED') {
+          setErrorMessage(
+            err.message || 'Cash on Delivery is currently unavailable. Please choose another payment method.'
+          );
+          return;
+        }
+
+        if (err?.code === 'UPI_DISABLED') {
+          setErrorMessage(
+            err.message || 'UPI payments are currently unavailable. Please choose another payment method.'
           );
           return;
         }
@@ -183,35 +368,56 @@ export default function CheckoutPage() {
       }
     }
 
+    // Authoritative check: only navigate directly to confirmation when server persisted provider === 'cod'
+    if (targetOrder?.payment?.provider === 'cod') {
+      isSubmittingRef.current = false;
+      setCheckoutState('payment_confirmed');
+
+      if (typeof window !== 'undefined') {
+        const target = `/order-confirmation?orderId=${encodeURIComponent(targetOrder._id)}`;
+        window.history.pushState({ order: targetOrder }, '', target);
+        window.dispatchEvent(new window.Event('popstate'));
+      }
+      return;
+    }
+
     setCheckoutState('preparing_payment');
 
     try {
-      await openCheckout(targetOrder, {
-        onSuccess: (verifiedData) => {
-          isSubmittingRef.current = false;
-          setCheckoutState('payment_confirmed');
+      const checkoutOptions =
+        targetOrder?.payment?.method === 'upi' || effectivePaymentMethod === 'upi'
+          ? { preferredMethod: 'upi' }
+          : {};
+      await openCheckout(
+        targetOrder,
+        {
+          onSuccess: (verifiedData) => {
+            isSubmittingRef.current = false;
+            setCheckoutState('payment_confirmed');
 
-          if (typeof window !== 'undefined') {
-            const target = `/order-confirmation?orderId=${encodeURIComponent(targetOrder._id)}`;
-            window.history.pushState({ order: targetOrder, verifiedData }, '', target);
-            window.dispatchEvent(new window.Event('popstate'));
-          }
+            if (typeof window !== 'undefined') {
+              const target = `/order-confirmation?orderId=${encodeURIComponent(targetOrder._id)}`;
+              window.history.pushState({ order: targetOrder, verifiedData }, '', target);
+              window.dispatchEvent(new window.Event('popstate'));
+            }
+          },
+          onDismiss: () => {
+            isSubmittingRef.current = false;
+            setCheckoutState('payment_cancelled');
+          },
+          onError: (pErr) => {
+            isSubmittingRef.current = false;
+            if (pErr?.code === 'NETWORK_ERROR' || pErr?.status === 0) {
+              setAmbiguousNetworkError(true);
+            }
+            setCheckoutState('payment_failed');
+            setErrorMessage(
+              pErr?.message || 'Payment was not completed by the provider. You can retry payment for this order.'
+            );
+          },
         },
-        onDismiss: () => {
-          isSubmittingRef.current = false;
-          setCheckoutState('payment_cancelled');
-        },
-        onError: (pErr) => {
-          isSubmittingRef.current = false;
-          if (pErr?.code === 'NETWORK_ERROR' || pErr?.status === 0) {
-            setAmbiguousNetworkError(true);
-          }
-          setCheckoutState('payment_failed');
-          setErrorMessage(
-            pErr?.message || 'Payment was not completed by the provider. You can retry payment for this order.'
-          );
-        },
-      });
+        checkoutOptions
+      );
     } catch (err) {
       isSubmittingRef.current = false;
       setCheckoutState('payment_failed');
@@ -221,8 +427,41 @@ export default function CheckoutPage() {
     }
   };
 
+  if (isBuyNowIntentMissing) {
+    return (
+      <div className="py-12 sm:py-20 bg-[#F7F6F1] min-h-[60vh]">
+        <Container>
+          <div className="mb-6">
+            <Breadcrumbs items={[{ label: 'Shop', href: '/shop' }, { label: 'Direct Checkout' }]} />
+          </div>
+
+          <div className="max-w-md mx-auto bg-white p-8 rounded-3xl border border-[#E5E9E6] text-center shadow-xs">
+            <EmptyState
+              title="Direct purchase session expired"
+              description="Your direct checkout session is no longer active. Any items in your normal cart remain untouched and safe."
+              action={
+                <div className="flex flex-col sm:flex-row gap-3 justify-center mt-4">
+                  <Button as="a" href="/shop" variant="primary" size="md" className="rounded-2xl">
+                    Return to Shop
+                  </Button>
+                  <Button as="a" href="/cart" variant="secondary" size="md" className="rounded-2xl">
+                    View Saved Cart
+                  </Button>
+                </div>
+              }
+            />
+          </div>
+        </Container>
+      </div>
+    );
+  }
+
   // Initial Skeleton Loading State
-  if (cartLoading && !cart && !placedOrder) {
+  const isInitialLoading = isBuyNowMode
+    ? directProductLoading && !directProduct && !placedOrder
+    : cartLoading && !cart && !placedOrder;
+
+  if (isInitialLoading) {
     return (
       <div className="py-8 sm:py-12 bg-white min-h-[60vh]">
         <Container>
@@ -243,8 +482,33 @@ export default function CheckoutPage() {
     );
   }
 
+  // Direct Product Load Failure State
+  if (isBuyNowMode && directProductError && !directProduct && !placedOrder) {
+    return (
+      <div className="py-16 sm:py-24 bg-[#F7F6F1]">
+        <Container>
+          <div className="max-w-md mx-auto bg-white p-8 rounded-3xl border border-[#E5E9E6] text-center shadow-sm">
+            <ErrorState
+              title="Product Unavailable"
+              description={directProductError?.message || 'The selected direct purchase item could not be loaded.'}
+              onRetry={() => {
+                setDirectProductError(null);
+                setDirectProduct(null);
+              }}
+            />
+            <div className="mt-4">
+              <Button as="a" href="/shop" variant="primary" size="md" className="rounded-2xl">
+                Return to Catalog
+              </Button>
+            </div>
+          </div>
+        </Container>
+      </div>
+    );
+  }
+
   // Cart Fetch Failure State
-  if (cartError && !cart && !placedOrder) {
+  if (!isBuyNowMode && cartError && !cart && !placedOrder) {
     return (
       <div className="py-16 sm:py-24 bg-[#F7F6F1]">
         <Container>
@@ -261,7 +525,7 @@ export default function CheckoutPage() {
   }
 
   // Empty Cart Guard
-  if (isCartEmpty) {
+  if (!isBuyNowMode && isCartEmpty) {
     return (
       <div className="py-12 sm:py-20 bg-[#F7F6F1] min-h-[60vh]">
         <Container>
@@ -298,7 +562,8 @@ export default function CheckoutPage() {
     !selectedAddressId ||
     isProcessing ||
     orderMutating ||
-    cartLoading ||
+    (!isBuyNowMode && cartLoading) ||
+    (isBuyNowMode && directProductLoading) ||
     addressLoading ||
     hasStockConflicts;
 
@@ -307,7 +572,13 @@ export default function CheckoutPage() {
       <Container>
         {/* Breadcrumb Navigation */}
         <div className="mb-4">
-          <Breadcrumbs items={[{ label: 'Cart', href: '/cart' }, { label: 'Checkout' }]} />
+          <Breadcrumbs
+            items={
+              isBuyNowMode
+                ? [{ label: 'Shop', href: '/shop' }, { label: 'Direct Checkout' }]
+                : [{ label: 'Cart', href: '/cart' }, { label: 'Checkout' }]
+            }
+          />
         </div>
 
         {/* Master Stepper Indicator */}
@@ -676,27 +947,42 @@ export default function CheckoutPage() {
                     Review Pack Items
                   </h2>
                   <p className="text-xs text-[#66736D] mt-1">
-                    {totals.itemCount} distinct {totals.itemCount === 1 ? 'item' : 'items'} &bull; {totals.totalQuantity} total units
+                    {activeTotals.itemCount} distinct {activeTotals.itemCount === 1 ? 'item' : 'items'} &bull; {activeTotals.totalQuantity} total units
                   </p>
                 </div>
 
-                <a
-                  href="/cart"
-                  className="text-xs font-bold text-[#123C32] hover:text-[#F97316] transition-colors"
-                >
-                  Edit Pack &rarr;
-                </a>
+                {!isBuyNowMode && (
+                  <a
+                    href="/cart"
+                    className="text-xs font-bold text-[#123C32] hover:text-[#F97316] transition-colors"
+                  >
+                    Edit Pack &rarr;
+                  </a>
+                )}
               </div>
 
               <div className="divide-y divide-[#E5E9E6]">
                 {items.map((item) => {
                   const product = item.product;
                   const productId = product?._id || item._id;
-                  const lineSubtotal = (product?.price ?? 0) * item.quantity;
-                  const isConflict = !product || !product.isActive || (product.stock < item.quantity);
+                  const variant =
+                    item.variantId && Array.isArray(product?.variants)
+                      ? product.variants.find((v) => v && v.variantId === item.variantId) || null
+                      : null;
+                  const unitPrice =
+                    variant && typeof variant.price === 'number'
+                      ? variant.price
+                      : Number(product?.price ?? 0);
+                  const lineSubtotal = unitPrice * item.quantity;
+                  const isConflict =
+                    !product ||
+                    product.isActive === false ||
+                    (item.variantId
+                      ? !variant || variant.isActive === false || variant.stock < item.quantity
+                      : product.stock < item.quantity);
 
                   return (
-                    <div key={productId} className="py-3.5 flex items-center gap-3.5">
+                    <div key={`${productId}_${item.variantId || 'base'}`} className="py-3.5 flex items-center gap-3.5">
                       <div className="w-16 h-16 rounded-xl bg-[#F7F6F1] border border-[#E5E9E6] flex items-center justify-center overflow-hidden shrink-0">
                         {product?.image ? (
                           <img
@@ -727,7 +1013,7 @@ export default function CheckoutPage() {
                         </h3>
 
                         <p className="text-xs text-[#66736D] mt-0.5">
-                          Qty: <span className="font-semibold text-[#17201D]">{item.quantity}</span> &times; {formatPrice(product?.price ?? 0)}
+                          Qty: <span className="font-semibold text-[#17201D]">{item.quantity}</span> &times; {formatPrice(unitPrice)}
                         </p>
                       </div>
 
@@ -742,29 +1028,156 @@ export default function CheckoutPage() {
               </div>
             </section>
 
-            {/* Section 3: Secure Payment */}
+            {/* Section 3: Payment Method Selection */}
             <section aria-labelledby="payment-method-heading" className="bg-white rounded-3xl border border-[#E5E9E6] p-6 sm:p-7 shadow-xs">
               <div className="flex items-center justify-between pb-4 border-b border-[#E5E9E6] mb-4">
                 <div>
                   <h2 id="payment-method-heading" className="text-lg font-extrabold text-[#17201D] tracking-tight flex items-center gap-2">
                     <span className="w-6 h-6 rounded-full bg-[#123C32] text-white text-xs flex items-center justify-center font-bold">3</span>
-                    Secure Payment Gateway
+                    Payment Method
                   </h2>
                   <p className="text-xs text-[#66736D] mt-1">
-                    End-to-end encrypted checkout via Razorpay official gateway.
+                    {isPaymentMethodLocked
+                      ? 'Payment method is locked for your created order.'
+                      : 'Choose how you would like to complete your order.'}
                   </p>
                 </div>
 
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-[#EEF5F1] border border-[#123C32]/20 rounded-full text-[#123C32] text-xs font-bold">
-                  Razorpay Verified
+                  {effectivePaymentMethod === 'cod' ? 'Pay on Delivery' : 'Razorpay Verified'}
                 </span>
               </div>
 
-              <div className="p-4 rounded-2xl border border-[#E5E9E6] bg-[#F7F6F1] space-y-2">
-                <p className="text-sm font-bold text-[#17201D]">Supported Payment Modes:</p>
-                <p className="text-xs text-[#66736D]">
-                  UPI (Google Pay, PhonePe, Paytm, BHIM), NetBanking across 50+ major banks, and all Credit/Debit cards.
-                </p>
+              <div className="space-y-3" role="radiogroup" aria-label="Select payment method">
+                <label
+                  htmlFor="payment-method-online"
+                  onClick={() => {
+                    if (!isProcessing && !isPaymentMethodLocked) setSelectedPaymentMethod('online');
+                  }}
+                  className={`block p-4 rounded-2xl border transition-all select-none relative ${
+                    isPaymentMethodLocked ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'
+                  } ${
+                    effectivePaymentMethod === 'online'
+                      ? 'border-[#123C32] bg-[#EEF5F1]/40 ring-2 ring-[#123C32]/10 shadow-xs'
+                      : 'border-[#E5E9E6] bg-white hover:border-[#66736D]/40 hover:bg-[#F7F6F1]'
+                  }`}
+                >
+                  <div className="flex items-start gap-3.5">
+                    <input
+                      type="radio"
+                      id="payment-method-online"
+                      name="paymentMethod"
+                      value="online"
+                      checked={effectivePaymentMethod === 'online'}
+                      disabled={isProcessing || isPaymentMethodLocked}
+                      onChange={() => {
+                        if (!isPaymentMethodLocked) setSelectedPaymentMethod('online');
+                      }}
+                      className="mt-0.5 w-4 h-4 text-[#123C32] border-[#E5E9E6] focus:ring-[#123C32]"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-[#17201D]">
+                          Credit / Debit Card, NetBanking &amp; Wallets
+                        </span>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EEF5F1] text-[#123C32] border border-[#123C32]/20">
+                          Razorpay
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#66736D] mt-1 leading-relaxed">
+                        Pay securely with Visa, Mastercard, RuPay, NetBanking, and major wallets.
+                      </p>
+                    </div>
+                  </div>
+                </label>
+
+                {availableMethods.upi?.enabled !== false && (
+                  <label
+                    htmlFor="payment-method-upi"
+                    onClick={() => {
+                      if (!isProcessing && !isPaymentMethodLocked) setSelectedPaymentMethod('upi');
+                    }}
+                    className={`block p-4 rounded-2xl border transition-all select-none relative ${
+                      isPaymentMethodLocked ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'
+                    } ${
+                      effectivePaymentMethod === 'upi'
+                        ? 'border-[#123C32] bg-[#EEF5F1]/40 ring-2 ring-[#123C32]/10 shadow-xs'
+                        : 'border-[#E5E9E6] bg-white hover:border-[#66736D]/40 hover:bg-[#F7F6F1]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <input
+                        type="radio"
+                        id="payment-method-upi"
+                        name="paymentMethod"
+                        value="upi"
+                        checked={effectivePaymentMethod === 'upi'}
+                        disabled={isProcessing || isPaymentMethodLocked}
+                        onChange={() => {
+                          if (!isPaymentMethodLocked) setSelectedPaymentMethod('upi');
+                        }}
+                        className="mt-0.5 w-4 h-4 text-[#123C32] border-[#E5E9E6] focus:ring-[#123C32]"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[#17201D]">
+                            UPI (Google Pay, PhonePe, Paytm, QR)
+                          </span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#EEF5F1] text-[#123C32] border border-[#123C32]/20">
+                            Instant
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#66736D] mt-1 leading-relaxed">
+                          Pay directly from your bank account via UPI or QR through Razorpay.
+                        </p>
+                      </div>
+                    </div>
+                  </label>
+                )}
+
+                {availableMethods.cod?.enabled !== false && (
+                  <label
+                    htmlFor="payment-method-cod"
+                    onClick={() => {
+                      if (!isProcessing && !isPaymentMethodLocked) setSelectedPaymentMethod('cod');
+                    }}
+                    className={`block p-4 rounded-2xl border transition-all select-none relative ${
+                      isPaymentMethodLocked ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'
+                    } ${
+                      effectivePaymentMethod === 'cod'
+                        ? 'border-[#123C32] bg-[#EEF5F1]/40 ring-2 ring-[#123C32]/10 shadow-xs'
+                        : 'border-[#E5E9E6] bg-white hover:border-[#66736D]/40 hover:bg-[#F7F6F1]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-3.5">
+                      <input
+                        type="radio"
+                        id="payment-method-cod"
+                        name="paymentMethod"
+                        value="cod"
+                        checked={effectivePaymentMethod === 'cod'}
+                        disabled={isProcessing || isPaymentMethodLocked}
+                        onChange={() => {
+                          if (!isPaymentMethodLocked) setSelectedPaymentMethod('cod');
+                        }}
+                        className="mt-0.5 w-4 h-4 text-[#123C32] border-[#E5E9E6] focus:ring-[#123C32]"
+                      />
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-bold text-[#17201D]">
+                            Cash on Delivery (COD)
+                          </span>
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F7F6F1] text-[#17201D] border border-[#E5E9E6]">
+                            Pay on Arrival
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#66736D] mt-1 leading-relaxed">
+                          Pay in cash directly to our courier partner when your gear arrives.
+                        </p>
+                      </div>
+                    </div>
+                  </label>
+                )}
               </div>
             </section>
 
@@ -776,7 +1189,7 @@ export default function CheckoutPage() {
               <h2 id="order-summary-heading" className="text-lg font-extrabold text-[#17201D] pb-3 border-b border-[#E5E9E6] flex items-center justify-between">
                 <span>Order Summary</span>
                 <span className="text-xs font-semibold text-[#66736D]">
-                  {totals.totalQuantity} units
+                  {activeTotals.totalQuantity} units
                 </span>
               </h2>
 
@@ -796,12 +1209,20 @@ export default function CheckoutPage() {
               <div className="space-y-3 text-sm">
                 <div className="flex items-center justify-between text-[#66736D]">
                   <span>Items Subtotal</span>
-                  <span className="font-semibold text-[#17201D]">{formatPrice(totals.subtotal)}</span>
+                  <span className="font-semibold text-[#17201D]">{formatPrice(activeTotals.subtotal)}</span>
                 </div>
 
                 {(() => {
                   const fin = placedOrder
                     ? normalizeOrderFinancials(placedOrder)
+                    : isBuyNowMode
+                    ? {
+                        subtotal: activeTotals.subtotal,
+                        shippingAmount: 0,
+                        taxAmount: 0,
+                        discountAmount: 0,
+                        total: activeTotals.subtotal,
+                      }
                     : {
                         subtotal: financials?.subtotal ?? totals.subtotal,
                         shippingAmount: financials?.shippingAmount ?? 0,
@@ -883,8 +1304,18 @@ export default function CheckoutPage() {
                     `Retry Payment • ${formatPrice(normalizeOrderFinancials(placedOrder).total)}`
                   ) : checkoutState === 'payment_failed' && placedOrder ? (
                     `Retry Payment • ${formatPrice(normalizeOrderFinancials(placedOrder).total)}`
+                  ) : effectivePaymentMethod === 'cod' ? (
+                    `Place Order (Cash on Delivery) • ${formatPrice(
+                      isBuyNowMode
+                        ? activeTotals.subtotal
+                        : financials?.total ?? totals.total ?? totals.subtotal
+                    )}`
                   ) : (
-                    `Place Order & Pay • ${formatPrice(financials?.total ?? totals.total ?? totals.subtotal)}`
+                    `Place Order & Pay • ${formatPrice(
+                      isBuyNowMode
+                        ? activeTotals.subtotal
+                        : financials?.total ?? totals.total ?? totals.subtotal
+                    )}`
                   )}
                 </Button>
 
@@ -902,12 +1333,12 @@ export default function CheckoutPage() {
 
                 <Button
                   as="a"
-                  href="/cart"
+                  href={isBuyNowMode ? '/shop' : '/cart'}
                   variant="secondary"
                   size="md"
                   className="w-full justify-center rounded-2xl"
                 >
-                  Return to Cart
+                  {isBuyNowMode ? 'Continue Shopping' : 'Return to Cart'}
                 </Button>
               </div>
             </div>

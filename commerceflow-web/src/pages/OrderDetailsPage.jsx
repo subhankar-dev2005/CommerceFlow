@@ -575,13 +575,18 @@ export default function OrderDetailsPage({
   const items = Array.isArray(order.items) ? order.items : [];
   const shippingAddress = order.shippingAddress || {};
   const payment = order.payment || {};
+  const isCodOrder = payment.provider === 'cod';
   const isCancellable = order.status !== 'delivered' && order.status !== 'cancelled';
   const isPaymentPendingOrFailed =
+    !isCodOrder &&
     (payment.status === 'pending' || payment.status === 'failed') &&
     order.status !== 'cancelled';
 
   const orderBadge = getOrderStatusBadge(order.status);
-  const paymentBadge = getPaymentStatusBadge(payment.status);
+  const paymentBadge =
+    isCodOrder && payment.status === 'pending'
+      ? { className: 'bg-amber-50 text-amber-800 border-amber-300', label: 'Due on Delivery' }
+      : getPaymentStatusBadge(payment.status);
   const currentStepIndex = getStepIndex(order.status);
 
   return (
@@ -1421,6 +1426,12 @@ export default function OrderDetailsPage({
                     <span>Provider:</span>
                     <span className="font-bold text-[#17201D] uppercase">{payment.provider || 'razorpay'}</span>
                   </div>
+                  {(isCodOrder ? 'cod' : payment.method) && (
+                    <div className="flex justify-between">
+                      <span>Method:</span>
+                      <span className="font-bold text-[#17201D] uppercase">{isCodOrder ? 'cod' : payment.method}</span>
+                    </div>
+                  )}
                   {payment.transactionId && (
                     <div className="pt-1">
                       <span className="text-[10px] block font-bold uppercase text-[#66736D]">Transaction ID:</span>
@@ -1428,6 +1439,12 @@ export default function OrderDetailsPage({
                     </div>
                   )}
                 </div>
+
+                {isCodOrder && payment.status === 'pending' && order.status !== 'cancelled' && (
+                  <p className="pt-3 border-t border-[#E5E9E6] text-xs text-[#123C32] bg-[#EEF5F1] rounded-xl p-3 font-medium">
+                    Cash on Delivery: Pay our courier partner upon delivery. Online payment is disabled for COD orders.
+                  </p>
+                )}
 
                 {isPaymentPendingOrFailed && (
                   <div className="pt-3 border-t border-[#E5E9E6]">

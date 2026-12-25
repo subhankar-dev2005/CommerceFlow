@@ -15,6 +15,8 @@ import Order from "./order.model.js";
 import CheckoutInventoryRestoration from "./checkout-inventory-restoration.model.js";
 import CouponReservation from "../coupons/coupon-reservation.model.js";
 import CouponUsage from "../coupons/coupon-usage.model.js";
+import StoreSettings from "../settings/store-settings.model.js";
+import { createOrderSchema } from "./order.validator.js";
 
 import { createOrder } from "./order.controller.js";
 
@@ -33,6 +35,9 @@ describe("createOrder", () => {
     vi.spyOn(CheckoutInventoryRestoration, "findOne").mockResolvedValue({ status: "pending" });
     vi.spyOn(CheckoutInventoryRestoration, "findOneAndUpdate").mockResolvedValue({ status: "restored" });
     vi.spyOn(CheckoutInventoryRestoration, "updateOne").mockResolvedValue({ acknowledged: true });
+    vi.spyOn(StoreSettings, "findOne").mockReturnValue({
+      lean: vi.fn().mockResolvedValue({ codEnabled: true, upiEnabled: true })
+    });
   });
 
   it("should return ADDRESS_NOT_FOUND when the shipping address does not exist", async () => {
@@ -385,6 +390,7 @@ describe("createOrder", () => {
         total: 500,
         payment: {
           provider: "razorpay",
+          method: "online",
           status: "pending",
           transactionId: ""
         },
@@ -1118,6 +1124,276 @@ describe("createOrder", () => {
       expect(persistedOrderSnapshot.total).toBe(1500);
       expect(persistedOrderSnapshot.items[0].price).toBe(1500);
       expect(persistedOrderSnapshot.items[0].subtotal).toBe(1500);
+    });
+  });
+
+  describe("Buy Now (directPurchase) & Duplicate-Submission Guards", () => {
+    it("creates a directPurchase order using server-authoritative variant price without querying or clearing Cart", async () => {
+      const address = {
+        _id: "507f1f77bcf86cd799439011",
+        user: "507f1f77bcf86cd799439012",
+        fullName: "Buy Now Customer",
+        phone: "9876543210",
+        addressLine1: "123 Trail Way",
+        addressLine2: "",
+        city: "Pune",
+        state: "Maharashtra",
+        postalCode: "411001",
+        country: "India"
+      };
+      const product = {
+        _id: "507f1f77bcf86cd799439013",
+        name: "Expedition Tent",
+        price: 2500,
+        stock: 10,
+        isActive: true,
+        variants: [
+          {
+            variantId: "var_olive_4p",
+            variantName: "Olive / 4-Person",
+            sku: "TENT-OLV-4P",
+            price: 3200,
+            stock: 4,
+            isActive: true
+          }
+        ]
+      };
+
+      const cartFindSpy = vi.spyOn(Cart, "findOne");
+      vi.spyOn(Address, "findOne").mockResolvedValue(address);
+      vi.spyOn(Product, "findOne").mockResolvedValue(product);
+      vi.spyOn(Product, "findOneAndUpdate").mockResolvedValue({ ...product });
+
+      let createdPayload = null;
+      vi.spyOn(Order, "create").mockImplementation(async (orderData) => {
+        createdPayload = orderData;
+        return { _id: "507f1f77bcf86cd799439088", ...orderData };
+      });
+
+      const req = {
+        body: {
+          addressId: address._id,
+          paymentMethod: "online",
+          directPurchase: {
+            productId: product._id,
+            quantity: 2,
+            variantId: "var_olive_4p"
+          }
+        },
+        user: { _id: address.user },
+        requestId: "req-buynow-variant"
+      };
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+      const next = vi.fn();
+
+      await createOrder(req, res, next);
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(201);
+      expect(cartFindSpy).not.toHaveBeenCalled();
+      expect(createdPayload.items[0].price).toBe(3200);
+      expect(createdPayload.items[0].subtotal).toBe(6400);
+      expect(createdPayload.total).toBe(6400);
+      expect(createdPayload.payment.provider).toBe("razorpay");
+      expect(createdPayload.payment.method).toBe("online");
+    });
+
+    it("rejects malicious client prices, totals, or invalid directPurchase fields in createOrderSchema", () => {
+      const tampered = createOrderSchema.safeParse({
+        body: {
+          addressId: "507f1f77bcf86cd799439011",
+          total: 1,
+          price: 1,
+          directPurchase: {
+            productId: "507f1f77bcf86cd799439013",
+            quantity: 1,
+            price: 1
+          }
+        },
+        query: {},
+        params: {}
+      });
+      expect(tampered.success).toBe(false);
+
+      const badQty = createOrderSchema.safeParse({
+        body: {
+          addressId: "507f1f77bcf86cd799439011",
+          directPurchase: {
+            productId: "507f1f77bcf86cd799439013",
+            quantity: 100
+          }
+        },
+        query: {},
+        params: {}
+      });
+      expect(badQty.success).toBe(false);
+    });
+
+    it("deduplicates retry submissions sharing the same idempotencyKey without double-decrementing stock", async () => {
+      const address = {
+        _id: "507f1f77bcf86cd799439011",
+        user: "507f1f77bcf86cd799439012",
+        fullName: "Customer",
+        phone: "9876543210",
+        addressLine1: "123 Trail Way",
+        addressLine2: "",
+        city: "Pune",
+        state: "MH",
+        postalCode: "411001",
+        country: "India"
+      };
+      const product = {
+        _id: "507f1f77bcf86cd799439013",
+        name: "Camping Stove",
+        price: 1200,
+        stock: 5,
+        isActive: true,
+        variants: []
+      };
+
+      const persistedOrders = [];
+      vi.spyOn(Address, "findOne").mockResolvedValue(address);
+      vi.spyOn(Product, "findOne").mockResolvedValue(product);
+      const stockDecSpy = vi.spyOn(Product, "findOneAndUpdate").mockResolvedValue({ ...product, stock: 4 });
+      vi.spyOn(Order, "findOne").mockImplementation(async (filter) => {
+        return persistedOrders.find(
+          (o) =>
+            String(o.user) === String(filter.user) &&
+            o.idempotencyKey === filter.idempotencyKey &&
+            o.status !== "cancelled"
+        ) || null;
+      });
+      vi.spyOn(Order, "create").mockImplementation(async (payload) => {
+        const doc = { _id: "507f1f77bcf86cd799439077", ...payload };
+        persistedOrders.push(doc);
+        return doc;
+      });
+      vi.spyOn(Order, "findByIdAndUpdate").mockImplementation(async (id, update) => {
+        const target = persistedOrders.find((o) => o._id === id);
+        if (target && update?.$set?.checkoutState) {
+          target.checkoutState = update.$set.checkoutState;
+        }
+        return target;
+      });
+
+      const body = {
+        addressId: address._id,
+        paymentMethod: "cod",
+        idempotencyKey: "buynow-intent-key-1234",
+        directPurchase: { productId: product._id, quantity: 1 }
+      };
+
+      const res1 = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+      await createOrder({ body, user: { _id: address.user }, requestId: "req-1" }, res1, vi.fn());
+
+      const res2 = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+      await createOrder({ body, user: { _id: address.user }, requestId: "req-2" }, res2, vi.fn());
+
+      expect(res1.status).toHaveBeenCalledWith(201);
+      expect(res2.status).toHaveBeenCalledWith(200);
+      expect(stockDecSpy).toHaveBeenCalledTimes(1);
+      expect(persistedOrders).toHaveLength(1);
+    });
+
+    it("rejects reusing an idempotencyKey with different order parameters (409 IDEMPOTENCY_KEY_MISMATCH)", async () => {
+      const addressId = "507f1f77bcf86cd799439011";
+      const userId = "507f1f77bcf86cd799439012";
+      const productId = "507f1f77bcf86cd799439013";
+
+      vi.spyOn(Order, "findOne").mockResolvedValue({
+        _id: "507f1f77bcf86cd799439077",
+        user: userId,
+        status: "pending",
+        checkoutState: "none",
+        idempotencyKey: "buynow-intent-key-1234",
+        idempotencyPayloadHash: "different-hash-value"
+      });
+
+      const next = vi.fn();
+      await createOrder(
+        {
+          body: {
+            addressId,
+            paymentMethod: "cod",
+            idempotencyKey: "buynow-intent-key-1234",
+            directPurchase: { productId, quantity: 2 }
+          },
+          user: { _id: userId }
+        },
+        { status: vi.fn().mockReturnThis(), json: vi.fn() },
+        next
+      );
+
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0].statusCode).toBe(409);
+      expect(next.mock.calls[0][0].code).toBe("IDEMPOTENCY_KEY_MISMATCH");
+    });
+
+    it("resolves concurrent E11000 race on idempotencyKey safely without duplicating order", async () => {
+      const address = {
+        _id: "507f1f77bcf86cd799439011",
+        user: "507f1f77bcf86cd799439012",
+        fullName: "Customer",
+        phone: "9876543210",
+        addressLine1: "123 Trail Way",
+        addressLine2: "",
+        city: "Pune",
+        state: "MH",
+        postalCode: "411001",
+        country: "India"
+      };
+      const product = {
+        _id: "507f1f77bcf86cd799439013",
+        name: "Camping Stove",
+        price: 1200,
+        stock: 5,
+        isActive: true,
+        variants: []
+      };
+
+      const winnerOrder = {
+        _id: "507f1f77bcf86cd799439088",
+        user: address.user,
+        status: "pending",
+        checkoutState: "none",
+        idempotencyKey: "concurrent-key-9999"
+      };
+
+      vi.spyOn(Address, "findOne").mockResolvedValue(address);
+      vi.spyOn(Product, "findOne").mockResolvedValue(product);
+      vi.spyOn(Order, "findOne")
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(winnerOrder);
+      vi.spyOn(Order, "create").mockRejectedValueOnce(
+        Object.assign(new Error("E11000 duplicate key"), { code: 11000 })
+      );
+
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+      const next = vi.fn();
+
+      await createOrder(
+        {
+          body: {
+            addressId: address._id,
+            paymentMethod: "online",
+            idempotencyKey: "concurrent-key-9999",
+            directPurchase: { productId: product._id, quantity: 1 }
+          },
+          user: { _id: address.user },
+          requestId: "req-race-dup"
+        },
+        res,
+        next
+      );
+
+      expect(next).not.toHaveBeenCalled();
+      expect(res.status).toHaveBeenCalledWith(200);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({
+          success: true,
+          message: "Order already created"
+        })
+      );
     });
   });
 });

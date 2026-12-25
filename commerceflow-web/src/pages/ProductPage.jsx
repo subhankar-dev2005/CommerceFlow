@@ -10,7 +10,8 @@ import reviewFormModule from '../features/reviews/ReviewForm.jsx';
 import ratingStarsModule from '../features/reviews/RatingStars.jsx';
 import recentlyViewedContextModule from '../features/recentlyViewed/RecentlyViewedContext.jsx';
 import RecentlyViewedSection from '../features/recentlyViewed/RecentlyViewedSection.jsx';
-import { formatPrice } from '../lib/utils.js';
+import { formatPrice, navigate } from '../lib/utils.js';
+import { setBuyNowIntent } from '../features/checkout/buyNow.storage.js';
 import Container from '../components/Container.jsx';
 import Badge from '../components/Badge.jsx';
 import Button from '../components/Button.jsx';
@@ -47,6 +48,7 @@ export default function ProductPage({ productId }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [failedImages, setFailedImages] = useState({});
   const [isAdding, setIsAdding] = useState(false);
+  const [isBuyingNow, setIsBuyingNow] = useState(false);
   const [cartSuccess, setCartSuccess] = useState(false);
   const [cartError, setCartError] = useState(null);
   const [activeTab, setActiveTab] = useState('description');
@@ -55,6 +57,7 @@ export default function ProductPage({ productId }) {
   if (productId !== prevReviewProductId) {
     setPrevReviewProductId(productId);
     setShowWriteForm(false);
+    setIsBuyingNow(false);
   }
 
   const auth = useContext(AuthContext);
@@ -548,6 +551,43 @@ export default function ProductPage({ productId }) {
                       Add to Cart
                     </span>
                   )}
+                </Button>
+
+                {/* Buy Now button */}
+                <Button
+                  type="button"
+                  variant={isOutOfStock ? 'secondary' : 'accent'}
+                  size="lg"
+                  disabled={isOutOfStock || isAdding || isMutating || isBuyingNow}
+                  onClick={() => {
+                    if (isOutOfStock || isAdding || isMutating || isBuyingNow || !product?._id) {
+                      return;
+                    }
+                    setCartError(null);
+                    setIsBuyingNow(true);
+                    const qty = Math.min(Math.max(1, quantity), stock);
+                    const stored = setBuyNowIntent({
+                      productId: product._id,
+                      quantity: qty,
+                      variantId: null,
+                    });
+                    if (stored) {
+                      navigate('/checkout?buyNow=1');
+                    } else {
+                      setCartError('Unable to start direct purchase. Please try again.');
+                      setIsBuyingNow(false);
+                    }
+                  }}
+                  className="flex-1 justify-center rounded-2xl shadow-sm bg-[#F97316] hover:bg-[#EA580C] text-white border border-[#F97316] whitespace-nowrap"
+                  aria-label={
+                    isOutOfStock
+                      ? `${name} is currently out of stock`
+                      : isBuyingNow
+                      ? `Proceeding to checkout for ${quantity} of ${name}`
+                      : `Buy ${quantity} of ${name} now`
+                  }
+                >
+                  {isBuyingNow ? 'Buying Now...' : isOutOfStock ? 'Unavailable' : 'Buy Now'}
                 </Button>
 
                 {/* Wishlist toggle button */}

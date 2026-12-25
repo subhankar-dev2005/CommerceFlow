@@ -162,9 +162,11 @@ export function PaymentProvider({ children }) {
    * @param {Function} [callbacks.onSuccess] - Invoked only after backend verification succeeds
    * @param {Function} [callbacks.onDismiss] - Invoked when customer closes checkout modal
    * @param {Function} [callbacks.onError] - Invoked if initiation or verification fails
+   * @param {Object} [options] - Optional checkout preferences
+   * @param {string} [options.preferredMethod] - Preferred method hint (e.g. 'upi')
    */
   const openCheckout = useCallback(
-    async (order, callbacks = {}) => {
+    async (order, callbacks = {}, options = {}) => {
       if (!order?._id) {
         const err = new ApiError({
           status: 400,
@@ -173,6 +175,39 @@ export function PaymentProvider({ children }) {
         });
         setError(err);
         callbacks.onError?.(err);
+        return;
+      }
+
+      if (order.payment?.provider === 'cod') {
+        const codErr = new ApiError({
+          status: 400,
+          code: 'COD_ORDER_ONLINE_PAYMENT_PROHIBITED',
+          message: 'Online payment is not applicable for Cash on Delivery orders.',
+        });
+        setError(codErr);
+        callbacks.onError?.(codErr);
+        return;
+      }
+
+      if (order.payment?.provider && order.payment.provider !== 'razorpay') {
+        const providerErr = new ApiError({
+          status: 400,
+          code: 'UNSUPPORTED_PAYMENT_PROVIDER',
+          message: 'This order uses an unsupported online payment provider.',
+        });
+        setError(providerErr);
+        callbacks.onError?.(providerErr);
+        return;
+      }
+
+      if (order.payment?.status === 'paid') {
+        const paidErr = new ApiError({
+          status: 400,
+          code: 'ORDER_ALREADY_PAID',
+          message: 'This order has already been paid.',
+        });
+        setError(paidErr);
+        callbacks.onError?.(paidErr);
         return;
       }
 
@@ -246,24 +281,33 @@ export function PaymentProvider({ children }) {
           theme: {
             color: '#2563EB',
           },
-          modal: {
-            confirm_close: true,
-            ondismiss: () => {
-              setIsCheckoutOpen(false);
-              // Neutral note: closing modal is NOT payment failure
-              callbacks.onDismiss?.();
-            },
-          },
-          handler: async (response) => {
+        };
+
+        if (options?.preferredMethod === 'upi' || order.payment?.method === 'upi') {
+          rzpOptions.prefill = {
+            ...rzpOptions.prefill,
+            method: 'upi',
+          };
+        }
+
+        rzpOptions.modal = {
+          confirm_close: true,
+          ondismiss: () => {
             setIsCheckoutOpen(false);
-            try {
-              // Immediately verify with backend using returned cryptographic identifiers
-              const verifiedData = await verifyPayment(order._id, response);
-              callbacks.onSuccess?.(verifiedData);
-            } catch (vErr) {
-              callbacks.onError?.(vErr);
-            }
+            // Neutral note: closing modal is NOT payment failure
+            callbacks.onDismiss?.();
           },
+        };
+
+        rzpOptions.handler = async (response) => {
+          setIsCheckoutOpen(false);
+          try {
+            // Immediately verify with backend using returned cryptographic identifiers
+            const verifiedData = await verifyPayment(order._id, response);
+            callbacks.onSuccess?.(verifiedData);
+          } catch (vErr) {
+            callbacks.onError?.(vErr);
+          }
         };
 
         const razorpayInstance = new window.Razorpay(rzpOptions);

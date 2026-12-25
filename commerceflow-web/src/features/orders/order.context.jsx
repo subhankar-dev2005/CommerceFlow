@@ -148,10 +148,19 @@ export function OrderProvider({ children }) {
    *
    * @param {string} addressId - 24-character hex address ID
    * @param {string|null} [couponCode] - Optional applied coupon code
+   * @param {Object|null} [directPurchase] - Optional direct purchase payload
+   * @param {string|null} [paymentMethod] - Optional selected payment method
+   * @param {string|null} [idempotencyKey] - Optional idempotency key
    * @returns {Promise<Object>} Created order document
    */
   const createOrder = useCallback(
-    async (addressId, couponCode = null) => {
+    async (
+      addressId,
+      couponCode = null,
+      directPurchase = null,
+      paymentMethod = null,
+      idempotencyKey = null
+    ) => {
       if (!isAuthenticated) {
         const authError = new ApiError({
           message: 'Please sign in to place an order',
@@ -176,7 +185,13 @@ export function OrderProvider({ children }) {
       setError(null);
 
       try {
-        const createdOrder = await apiCreateOrder(addressId, couponCode);
+        const createdOrder = await apiCreateOrder(
+          addressId,
+          couponCode,
+          directPurchase,
+          paymentMethod,
+          idempotencyKey
+        );
         return createdOrder;
       } catch (err) {
         setError(err);

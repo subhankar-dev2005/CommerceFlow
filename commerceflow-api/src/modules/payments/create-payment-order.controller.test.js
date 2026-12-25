@@ -9,11 +9,28 @@ import {
 
 import createPaymentOrder from "./create-payment-order.controller.js";
 import Order from "../orders/order.model.js";
+import StoreSettings from "../settings/store-settings.model.js";
 import razorpay from "./razorpay.service.js";
 import request from "supertest";
 import { createApp } from "../../app.js";
 import User from "../users/user.model.js";
 import generateToken from "../../utils/generate-token.js";
+
+function mockAtomicPaymentOrderSave(order) {
+  return vi.spyOn(Order, "findOneAndUpdate").mockImplementation(async (filter, update) => {
+    if (!order || order._id.toString() !== filter._id.toString()) return null;
+    if (filter.status?.$ne && order.status === filter.status.$ne) return null;
+    if (Array.isArray(filter["payment.provider"]?.$nin) && filter["payment.provider"].$nin.includes(order.payment?.provider)) {
+      return null;
+    }
+    if (Array.isArray(filter["payment.status"]?.$nin) && filter["payment.status"].$nin.includes(order.payment?.status)) {
+      return null;
+    }
+    if (order.payment?.razorpayOrderId) return null;
+    order.payment.razorpayOrderId = update.$set["payment.razorpayOrderId"];
+    return order;
+  });
+}
 
 describe("createPaymentOrder", () => {
   beforeEach(() => {
@@ -35,6 +52,7 @@ describe("createPaymentOrder", () => {
 
     vi.spyOn(Order, "findOne")
       .mockResolvedValue(order);
+    const atomicUpdateSpy = mockAtomicPaymentOrderSave(order);
 
     vi.spyOn(razorpay.orders, "create")
       .mockResolvedValue({
@@ -76,7 +94,7 @@ describe("createPaymentOrder", () => {
     expect(order.payment.razorpayOrderId)
       .toBe("order_TEST123");
 
-    expect(order.save).toHaveBeenCalledTimes(1);
+    expect(atomicUpdateSpy).toHaveBeenCalledTimes(1);
 
     expect(res.status).toHaveBeenCalledWith(201);
 
@@ -113,6 +131,7 @@ describe("createPaymentOrder", () => {
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    mockAtomicPaymentOrderSave(order);
     vi.spyOn(razorpay.orders, "create").mockResolvedValue({
       id: "order_NEW123",
       amount: 150000,
@@ -166,6 +185,7 @@ describe("createPaymentOrder", () => {
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(legacyOrder);
+    mockAtomicPaymentOrderSave(legacyOrder);
     vi.spyOn(razorpay.orders, "create").mockResolvedValue({
       id: "order_LEGACY123",
       amount: 80000,
@@ -223,6 +243,7 @@ describe("createPaymentOrder", () => {
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    mockAtomicPaymentOrderSave(order);
     vi.spyOn(razorpay.orders, "create").mockResolvedValue({
       id: "order_AUTH123",
       amount: 250000,
@@ -310,6 +331,7 @@ describe("createPaymentOrder", () => {
 
     vi.spyOn(Order, "findOne")
       .mockResolvedValue(order);
+    const atomicUpdateSpy = mockAtomicPaymentOrderSave(order);
 
     vi.spyOn(razorpay.orders, "create");
 
@@ -396,6 +418,7 @@ describe("createPaymentOrder", () => {
 
     vi.spyOn(Order, "findOne")
       .mockResolvedValue(order);
+    const atomicUpdateSpy = mockAtomicPaymentOrderSave(order);
 
     vi.spyOn(razorpay.orders, "create");
 
@@ -444,6 +467,7 @@ describe("createPaymentOrder", () => {
 
     vi.spyOn(Order, "findOne")
       .mockResolvedValue(order);
+    const atomicUpdateSpy = mockAtomicPaymentOrderSave(order);
 
     vi.spyOn(razorpay.orders, "create");
 
@@ -504,6 +528,7 @@ describe("createPaymentOrder", () => {
 
     vi.spyOn(Order, "findOne")
       .mockResolvedValue(order);
+    const atomicUpdateSpy = mockAtomicPaymentOrderSave(order);
 
     vi.spyOn(razorpay.orders, "create")
       .mockRejectedValue(razorpayError);
@@ -639,6 +664,7 @@ describe("POST /api/v1/payments/orders/:orderId (HTTP integration)", () => {
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(mockOrder);
+    const atomicUpdateSpy = mockAtomicPaymentOrderSave(mockOrder);
     vi.spyOn(razorpay.orders, "create").mockResolvedValue({
       id: "order_INT123456",
       amount: 49900,
@@ -661,7 +687,7 @@ describe("POST /api/v1/payments/orders/:orderId (HTTP integration)", () => {
       currency: "INR",
       receipt: validOrderId
     });
-    expect(mockOrder.save).toHaveBeenCalledTimes(1);
+    expect(atomicUpdateSpy).toHaveBeenCalledTimes(1);
   });
 
   it("rejects payment creation with 400 when order.checkoutState is compensation_pending", async () => {
@@ -696,5 +722,126 @@ describe("POST /api/v1/payments/orders/:orderId (HTTP integration)", () => {
     expect(response.body.success).toBe(false);
     expect(response.body.error?.code).toBe("ORDER_COMPENSATION_PENDING");
     expect(razorpayCreateSpy).not.toHaveBeenCalled();
+  });
+
+  it("rejects COD orders with 400 COD_ORDER_ONLINE_PAYMENT_PROHIBITED before calling Razorpay", async () => {
+    vi.spyOn(Order, "findOne").mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      user: "507f1f77bcf86cd799439012",
+      subtotal: 499,
+      status: "pending",
+      checkoutState: "none",
+      payment: { provider: "cod", status: "pending", razorpayOrderId: "" }
+    });
+    const razorpaySpy = vi.spyOn(razorpay.orders, "create");
+
+    const req = {
+      params: { orderId: "507f1f77bcf86cd799439011" },
+      user: { _id: "507f1f77bcf86cd799439012" },
+      requestId: "req-cod-block"
+    };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    const next = vi.fn();
+
+    await createPaymentOrder(req, res, next);
+
+    expect(razorpaySpy).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(next.mock.calls[0][0].statusCode).toBe(400);
+    expect(next.mock.calls[0][0].code).toBe("COD_ORDER_ONLINE_PAYMENT_PROHIBITED");
+  });
+
+  it("rejects non-Razorpay providers (e.g. stripe) with 400 UNSUPPORTED_PAYMENT_PROVIDER", async () => {
+    vi.spyOn(Order, "findOne").mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      user: "507f1f77bcf86cd799439012",
+      subtotal: 499,
+      status: "pending",
+      checkoutState: "none",
+      payment: { provider: "stripe", status: "pending", razorpayOrderId: "" }
+    });
+    const razorpaySpy = vi.spyOn(razorpay.orders, "create");
+
+    const req = {
+      params: { orderId: "507f1f77bcf86cd799439011" },
+      user: { _id: "507f1f77bcf86cd799439012" },
+      requestId: "req-stripe-block"
+    };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    const next = vi.fn();
+
+    await createPaymentOrder(req, res, next);
+
+    expect(razorpaySpy).not.toHaveBeenCalled();
+    expect(next.mock.calls[0][0].statusCode).toBe(400);
+    expect(next.mock.calls[0][0].code).toBe("UNSUPPORTED_PAYMENT_PROVIDER");
+  });
+
+  it("rejects UPI payment order creation with 400 UPI_DISABLED when upiEnabled is false", async () => {
+    vi.spyOn(Order, "findOne").mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      user: "507f1f77bcf86cd799439012",
+      subtotal: 499,
+      status: "pending",
+      checkoutState: "none",
+      payment: { provider: "razorpay", method: "upi", status: "pending", razorpayOrderId: "" }
+    });
+    vi.spyOn(StoreSettings, "findOne").mockReturnValue({
+      lean: vi.fn().mockResolvedValue({ upiEnabled: false })
+    });
+    const razorpaySpy = vi.spyOn(razorpay.orders, "create");
+
+    const req = {
+      params: { orderId: "507f1f77bcf86cd799439011" },
+      user: { _id: "507f1f77bcf86cd799439012" },
+      requestId: "req-upi-disabled"
+    };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    const next = vi.fn();
+
+    await createPaymentOrder(req, res, next);
+
+    expect(razorpaySpy).not.toHaveBeenCalled();
+    expect(next.mock.calls[0][0].statusCode).toBe(400);
+    expect(next.mock.calls[0][0].code).toBe("UPI_DISABLED");
+  });
+
+  it("rejects saving Razorpay order if order was concurrently cancelled during gateway call", async () => {
+    const initialOrder = {
+      _id: "507f1f77bcf86cd799439011",
+      user: "507f1f77bcf86cd799439012",
+      subtotal: 499,
+      status: "pending",
+      checkoutState: "none",
+      payment: { provider: "razorpay", status: "pending", razorpayOrderId: "" }
+    };
+    const cancelledOrder = {
+      ...initialOrder,
+      status: "cancelled"
+    };
+
+    vi.spyOn(Order, "findOne")
+      .mockResolvedValueOnce(initialOrder)
+      .mockResolvedValueOnce(cancelledOrder);
+    vi.spyOn(razorpay.orders, "create").mockResolvedValue({
+      id: "order_RACE123",
+      amount: 49900,
+      currency: "INR"
+    });
+    vi.spyOn(Order, "findOneAndUpdate").mockResolvedValue(null);
+
+    const req = {
+      params: { orderId: "507f1f77bcf86cd799439011" },
+      user: { _id: "507f1f77bcf86cd799439012" },
+      requestId: "req-cancel-race"
+    };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    const next = vi.fn();
+
+    await createPaymentOrder(req, res, next);
+
+    expect(res.status).not.toHaveBeenCalled();
+    expect(next.mock.calls[0][0].statusCode).toBe(400);
+    expect(next.mock.calls[0][0].code).toBe("ORDER_CANCELLED");
   });
 });

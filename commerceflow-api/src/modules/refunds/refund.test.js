@@ -1349,5 +1349,37 @@ describe("Payment Refunds & Financial Ledger Subsystem", () => {
         ).rejects.toThrow(/FinancialLedger records are strictly immutable/);
       }
     });
+
+    it("30. blocks automated Razorpay refund for COD-paid orders with 400 COD_REFUND_NOT_SUPPORTED", async () => {
+      vi.spyOn(Return, "findById").mockResolvedValue({
+        _id: returnId,
+        returnNumber: "RMA-COD-001",
+        orderId,
+        userId: customerId,
+        status: "completed",
+        totalRefundAmount: 500
+      });
+      vi.spyOn(Order, "findById").mockResolvedValue({
+        _id: orderId,
+        user: customerId,
+        total: 500,
+        status: "delivered",
+        payment: {
+          provider: "cod",
+          status: "paid",
+          transactionId: `COD-${orderId}`
+        }
+      });
+      const rzpRefundSpy = vi.spyOn(razorpay.payments, "refund");
+
+      const res = await request(app)
+        .post(`/api/v1/admin/returns/${returnId}/refund`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(res.body.error?.code).toBe("COD_REFUND_NOT_SUPPORTED");
+      expect(rzpRefundSpy).not.toHaveBeenCalled();
+    });
   });
 });

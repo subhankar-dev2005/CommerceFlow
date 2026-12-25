@@ -19,6 +19,34 @@ import { createApp } from "../../app.js";
 const TEST_WEBHOOK_SECRET =
   env.RAZORPAY_WEBHOOK_SECRET || "test_webhook_secret";
 
+function mockAtomicWebhookUpdate(order) {
+  return vi.spyOn(Order, "findOneAndUpdate").mockImplementation(async (filter, update) => {
+    if (!order || order._id.toString() !== filter._id.toString()) return null;
+    if (order.status === "cancelled") return null;
+    if (filter.status === "pending" && order.status !== "pending") return null;
+    if (Array.isArray(filter["payment.provider"]?.$nin) && filter["payment.provider"].$nin.includes(order.payment?.provider)) {
+      return null;
+    }
+    if (Array.isArray(filter["payment.status"]?.$nin) && filter["payment.status"].$nin.includes(order.payment?.status)) {
+      return null;
+    }
+
+    const setFields = update.$set || {};
+    order.payment.status = setFields["payment.status"] ?? order.payment.status;
+    order.payment.transactionId = setFields["payment.transactionId"] ?? order.payment.transactionId;
+    order.payment.capturedAmount = setFields["payment.capturedAmount"] ?? order.payment.capturedAmount;
+    order.payment.capturedAmountPaise =
+      setFields["payment.capturedAmountPaise"] ?? order.payment.capturedAmountPaise;
+    if (setFields["payment.method"]) {
+      order.payment.method = setFields["payment.method"];
+    }
+    if (setFields.status) {
+      order.status = setFields.status;
+    }
+    return order;
+  });
+}
+
 if (!env.RAZORPAY_WEBHOOK_SECRET) {
   env.RAZORPAY_WEBHOOK_SECRET = TEST_WEBHOOK_SECRET;
 }
@@ -71,11 +99,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_test123"
-      },
-      save: vi.fn().mockResolvedValue()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicWebhookSpy = mockAtomicWebhookUpdate(order);
 
     const req = {
       headers: {
@@ -97,7 +125,7 @@ describe("handleRazorpayWebhook", () => {
     expect(order.payment.status).toBe("paid");
     expect(order.payment.transactionId).toBe("pay_test123");
     expect(order.status).toBe("confirmed");
-    expect(order.save).toHaveBeenCalled();
+    expect(atomicWebhookSpy).toHaveBeenCalledTimes(1);
 
     expect(WebhookEvent.create).toHaveBeenCalledWith({
       eventId: "evt_test123",
@@ -150,11 +178,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_total_razorpay"
-      },
-      save: vi.fn().mockResolvedValue()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicWebhookSpy = mockAtomicWebhookUpdate(order);
 
     const req = {
       headers: {
@@ -176,7 +204,7 @@ describe("handleRazorpayWebhook", () => {
     expect(order.payment.status).toBe("paid");
     expect(order.payment.transactionId).toBe("pay_total123");
     expect(order.status).toBe("confirmed");
-    expect(order.save).toHaveBeenCalled();
+    expect(atomicWebhookSpy).toHaveBeenCalledTimes(1);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(next).not.toHaveBeenCalled();
   });
@@ -212,11 +240,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_legacy_razorpay"
-      },
-      save: vi.fn().mockResolvedValue()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(legacyOrder);
+    const atomicWebhookSpy = mockAtomicWebhookUpdate(legacyOrder);
 
     const req = {
       headers: {
@@ -238,7 +266,7 @@ describe("handleRazorpayWebhook", () => {
     expect(legacyOrder.payment.status).toBe("paid");
     expect(legacyOrder.payment.transactionId).toBe("pay_legacy123");
     expect(legacyOrder.status).toBe("confirmed");
-    expect(legacyOrder.save).toHaveBeenCalled();
+    expect(atomicWebhookSpy).toHaveBeenCalledTimes(1);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(next).not.toHaveBeenCalled();
   });
@@ -271,11 +299,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_test123"
-      },
-      save: vi.fn().mockResolvedValue()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicWebhookSpy = mockAtomicWebhookUpdate(order);
 
     const req = {
       headers: {
@@ -295,7 +323,7 @@ describe("handleRazorpayWebhook", () => {
     await handleRazorpayWebhook(req, res, next);
 
     expect(order.payment.status).toBe("failed");
-    expect(order.save).toHaveBeenCalled();
+    expect(atomicWebhookSpy).toHaveBeenCalledTimes(1);
     expect(WebhookEvent.create).toHaveBeenCalledWith({
       eventId: "evt_failed123",
       provider: "razorpay",
@@ -404,11 +432,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_test123"
-      },
-      save: vi.fn().mockResolvedValue()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicSpy = vi.spyOn(Order, "findOneAndUpdate");
 
     const req = {
       headers: {
@@ -436,7 +464,7 @@ describe("handleRazorpayWebhook", () => {
         })
       })
     );
-    expect(order.save).not.toHaveBeenCalled();
+    expect(atomicSpy).not.toHaveBeenCalled();
     expect(order.payment.status).toBe("pending");
     expect(WebhookEvent.create).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
@@ -473,11 +501,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_test123"
-      },
-      save: vi.fn().mockResolvedValue()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicCurrencySpy = vi.spyOn(Order, "findOneAndUpdate");
 
     const req = {
       headers: {
@@ -505,7 +533,7 @@ describe("handleRazorpayWebhook", () => {
         })
       })
     );
-    expect(order.save).not.toHaveBeenCalled();
+    expect(atomicCurrencySpy).not.toHaveBeenCalled();
     expect(order.payment.status).toBe("pending");
     expect(WebhookEvent.create).not.toHaveBeenCalled();
     expect(next).not.toHaveBeenCalled();
@@ -542,11 +570,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_test123"
-      },
-      save: vi.fn().mockResolvedValue()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicCancelSpy = vi.spyOn(Order, "findOneAndUpdate");
 
     const req = {
       headers: {
@@ -574,7 +602,7 @@ describe("handleRazorpayWebhook", () => {
         })
       })
     );
-    expect(order.save).not.toHaveBeenCalled();
+    expect(atomicCancelSpy).not.toHaveBeenCalled();
     expect(order.payment.status).toBe("pending");
     expect(order.status).toBe("cancelled");
     expect(WebhookEvent.create).not.toHaveBeenCalled();
@@ -650,11 +678,11 @@ describe("handleRazorpayWebhook", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_test123"
-      },
-      save: vi.fn().mockRejectedValueOnce(new Error("Database connection lost"))
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicUpdateSpy = vi.spyOn(Order, "findOneAndUpdate").mockRejectedValueOnce(new Error("Database connection lost"));
 
     const req = {
       headers: {
@@ -673,7 +701,7 @@ describe("handleRazorpayWebhook", () => {
 
     await handleRazorpayWebhook(req, res, next);
 
-    expect(order.save).toHaveBeenCalled();
+    expect(atomicUpdateSpy).toHaveBeenCalled();
     expect(WebhookEvent.deleteOne).toHaveBeenCalled();
     expect(next).toHaveBeenCalledWith(expect.any(Error));
   });
@@ -709,11 +737,11 @@ describe("handleRazorpayWebhook", () => {
         status: "paid",
         transactionId: "pay_test123",
         razorpayOrderId: "order_test123"
-      },
-      save: vi.fn()
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicPaidSpy = vi.spyOn(Order, "findOneAndUpdate");
 
     const req = {
       headers: {
@@ -732,7 +760,7 @@ describe("handleRazorpayWebhook", () => {
 
     await handleRazorpayWebhook(req, res, next);
 
-    expect(order.save).not.toHaveBeenCalled();
+    expect(atomicPaidSpy).not.toHaveBeenCalled();
     expect(WebhookEvent.create).toHaveBeenCalledWith({
       eventId: "evt_concurrent",
       provider: "razorpay",
@@ -983,5 +1011,152 @@ describe("POST /api/v1/payments/webhook (raw-body URL matching integration)", ()
 
     expect(response.status).toBe(404);
     expect(response.body.error?.code).toBe("ROUTE_NOT_FOUND");
+  });
+
+  it("rejects COD order payment.captured webhook with 400 COD_ORDER_ONLINE_PAYMENT_PROHIBITED", async () => {
+    const rawBody = Buffer.from(
+      JSON.stringify({
+        id: "evt_cod_cap",
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_cod_123",
+              order_id: "order_cod_123",
+              amount: 5000,
+              currency: "INR"
+            }
+          }
+        }
+      })
+    );
+    const signature = crypto
+      .createHmac("sha256", TEST_WEBHOOK_SECRET)
+      .update(rawBody)
+      .digest("hex");
+
+    vi.spyOn(Order, "findOne").mockResolvedValue({
+      _id: "507f1f77bcf86cd799439011",
+      status: "pending",
+      subtotal: 50,
+      payment: { provider: "cod", status: "pending", razorpayOrderId: "order_cod_123" }
+    });
+    const updateSpy = vi.spyOn(Order, "findOneAndUpdate");
+
+    const req = { headers: { "x-razorpay-signature": signature }, rawBody, requestId: "req-cod-wh" };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    const next = vi.fn();
+
+    await handleRazorpayWebhook(req, res, next);
+
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: expect.objectContaining({ code: "COD_ORDER_ONLINE_PAYMENT_PROHIBITED" })
+      })
+    );
+    expect(WebhookEvent.create).not.toHaveBeenCalled();
+    expect(updateSpy).not.toHaveBeenCalled();
+  });
+
+  it("rolls back claimed webhook event if order is concurrently cancelled before atomic update", async () => {
+    const rawBody = Buffer.from(
+      JSON.stringify({
+        id: "evt_cancel_race",
+        event: "payment.captured",
+        payload: {
+          payment: {
+            entity: {
+              id: "pay_race_123",
+              order_id: "order_race_123",
+              amount: 5000,
+              currency: "INR"
+            }
+          }
+        }
+      })
+    );
+    const signature = crypto
+      .createHmac("sha256", TEST_WEBHOOK_SECRET)
+      .update(rawBody)
+      .digest("hex");
+
+    const pendingOrder = {
+      _id: "507f1f77bcf86cd799439011",
+      status: "pending",
+      subtotal: 50,
+      payment: { provider: "razorpay", status: "pending", razorpayOrderId: "order_race_123" }
+    };
+    const cancelledOrder = { ...pendingOrder, status: "cancelled" };
+
+    vi.spyOn(Order, "findOne")
+      .mockResolvedValueOnce(pendingOrder)
+      .mockResolvedValueOnce(cancelledOrder);
+    vi.spyOn(Order, "findOneAndUpdate").mockResolvedValue(null);
+
+    const req = { headers: { "x-razorpay-signature": signature }, rawBody, requestId: "req-wh-cancel-race" };
+    const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    const next = vi.fn();
+
+    await handleRazorpayWebhook(req, res, next);
+
+    expect(WebhookEvent.deleteOne).toHaveBeenCalledTimes(1);
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: expect.objectContaining({ code: "ORDER_CANCELLED" })
+      })
+    );
+  });
+
+  it("does not mutate cancelled order on payment.failed webhook and rejects COD payment.failed", async () => {
+    const failedBody = (id, orderId) =>
+      Buffer.from(
+        JSON.stringify({
+          id,
+          event: "payment.failed",
+          payload: { payment: { entity: { id: "pay_f1", order_id: orderId } } }
+        })
+      );
+
+    const rawCancelled = failedBody("evt_fail_cancelled", "order_cancelled_123");
+    const sigCancelled = crypto.createHmac("sha256", TEST_WEBHOOK_SECRET).update(rawCancelled).digest("hex");
+
+    vi.spyOn(Order, "findOne").mockResolvedValueOnce({
+      _id: "507f1f77bcf86cd799439011",
+      status: "cancelled",
+      payment: { provider: "razorpay", status: "pending", razorpayOrderId: "order_cancelled_123" }
+    });
+    const updateSpy = vi.spyOn(Order, "findOneAndUpdate");
+
+    const res1 = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await handleRazorpayWebhook(
+      { headers: { "x-razorpay-signature": sigCancelled }, rawBody: rawCancelled, requestId: "r1" },
+      res1,
+      vi.fn()
+    );
+    expect(res1.status).toHaveBeenCalledWith(200);
+    expect(updateSpy).not.toHaveBeenCalled();
+
+    const rawCod = failedBody("evt_fail_cod", "order_cod_123");
+    const sigCod = crypto.createHmac("sha256", TEST_WEBHOOK_SECRET).update(rawCod).digest("hex");
+    vi.spyOn(Order, "findOne").mockResolvedValueOnce({
+      _id: "507f1f77bcf86cd799439012",
+      status: "pending",
+      payment: { provider: "cod", status: "pending", razorpayOrderId: "order_cod_123" }
+    });
+
+    const res2 = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+    await handleRazorpayWebhook(
+      { headers: { "x-razorpay-signature": sigCod }, rawBody: rawCod, requestId: "r2" },
+      res2,
+      vi.fn()
+    );
+    expect(res2.status).toHaveBeenCalledWith(400);
+    expect(res2.json).toHaveBeenCalledWith(
+      expect.objectContaining({
+        error: expect.objectContaining({ code: "COD_ORDER_ONLINE_PAYMENT_PROHIBITED" })
+      })
+    );
   });
 });

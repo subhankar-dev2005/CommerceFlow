@@ -49,16 +49,24 @@ describe("Webhook concurrency and race condition hardening", () => {
         status: "pending",
         transactionId: "",
         razorpayOrderId: "order_concurrent_123"
-      },
-      save: vi.fn().mockImplementation(async () => {
-        // Add a slight async delay to simulate realistic database I/O window
-        await new Promise((resolve) => setTimeout(resolve, 20));
-        order.payment.status = "paid";
-        order.status = "confirmed";
-      })
+      }
     };
 
     vi.spyOn(Order, "findOne").mockResolvedValue(order);
+    const atomicUpdateSpy = vi.spyOn(Order, "findOneAndUpdate").mockImplementation(async (filter, update) => {
+      // Simulate realistic async database I/O window
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      if (filter.status === "pending" && order.status !== "pending") return null;
+      if (Array.isArray(filter["payment.status"]?.$nin) && filter["payment.status"].$nin.includes(order.payment.status)) {
+        return null;
+      }
+      order.payment.status = update.$set["payment.status"] ?? order.payment.status;
+      order.payment.transactionId = update.$set["payment.transactionId"] ?? order.payment.transactionId;
+      if (update.$set.status) {
+        order.status = update.$set.status;
+      }
+      return order;
+    });
 
     // Simulate MongoDB unique index race behavior:
     // First atomic claim succeeds; concurrent duplicate with same eventId hits E11000 duplicate key error
@@ -102,8 +110,8 @@ describe("Webhook concurrency and race condition hardening", () => {
     expect(messages).toContain("Webhook processed successfully");
     expect(messages).toContain("Webhook already processed");
 
-    // The business mutation (order.save) must be executed exactly ONCE
-    expect(order.save).toHaveBeenCalledTimes(1);
+    // The atomic business mutation (Order.findOneAndUpdate) must be executed exactly ONCE
+    expect(atomicUpdateSpy).toHaveBeenCalledTimes(1);
     expect(order.payment.status).toBe("paid");
     expect(order.status).toBe("confirmed");
   });

@@ -26,6 +26,43 @@ const createOrderSchema = z.object({
           /^[A-Za-z0-9_-]+$/,
           "Coupon code can only contain letters, numbers, hyphens, and underscores"
         )
+        .optional(),
+
+      directPurchase: z
+        .object({
+          productId: z
+            .string({ message: "Product ID must be a string" })
+            .regex(/^[0-9a-fA-F]{24}$/, "Invalid product ID"),
+          quantity: z
+            .number({ invalid_type_error: "Quantity must be a number" })
+            .int("Quantity must be an integer")
+            .min(1, "Quantity must be at least 1")
+            .max(99, "Quantity cannot exceed 99")
+            .default(1),
+          variantId: z
+            .string({ message: "Variant ID must be a string" })
+            .trim()
+            .min(1, "Variant ID cannot be empty")
+            .max(100, "Variant ID cannot exceed 100 characters")
+            .optional()
+        })
+        .strict("Unsupported fields in direct purchase payload")
+        .optional(),
+
+      paymentMethod: z
+        .enum(["card", "upi", "cod", "online"], {
+          message: "Invalid payment method"
+        })
+        .optional()
+        .default("online"),
+
+      idempotencyKey: z
+        .string({ message: "Idempotency key must be a string" })
+        .trim()
+        .regex(
+          /^[A-Za-z0-9_:-]{8,128}$/,
+          "Invalid idempotency key"
+        )
         .optional()
     })
     .strict("Unsupported fields in order payload"),

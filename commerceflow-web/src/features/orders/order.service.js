@@ -33,18 +33,25 @@ function validateObjectId(id, fieldName) {
 }
 
 /**
- * Create a new order using the authenticated user's active cart and selected shipping address.
+ * Create a new order using the authenticated user's active cart or explicit direct purchase intent.
  *
  * SERVER-AUTHORITATIVE CONTRACT:
- * The frontend must NOT send cart items, product IDs, quantities, prices, subtotal,
- * total, shipping charges, tax, or payment info.
- * The ONLY business inputs sent to POST /orders are addressId and optional couponCode.
+ * The frontend must NOT send prices, subtotal, total, shipping charges, tax, or payment tokens.
  *
  * @param {string} addressId - 24-character hex address ID
  * @param {string|null} [couponCode] - Optional applied coupon code
+ * @param {Object|null} [directPurchase] - Optional { productId, quantity, variantId }
+ * @param {string|null} [paymentMethod] - Optional payment method ('online', 'upi', 'cod', 'card')
+ * @param {string|null} [idempotencyKey] - Optional duplicate-submission idempotency key
  * @returns {Promise<Object>} Created order document
  */
-export async function createOrder(addressId, couponCode = null) {
+export async function createOrder(
+  addressId,
+  couponCode = null,
+  directPurchase = null,
+  paymentMethod = null,
+  idempotencyKey = null
+) {
   validateObjectId(addressId, 'addressId');
 
   const payload = {
@@ -53,6 +60,30 @@ export async function createOrder(addressId, couponCode = null) {
 
   if (couponCode && typeof couponCode === 'string' && couponCode.trim()) {
     payload.couponCode = couponCode.trim();
+  }
+
+  if (directPurchase && typeof directPurchase === 'object') {
+    validateObjectId(directPurchase.productId, 'productId');
+    const quantity = Math.min(Math.max(1, Math.floor(Number(directPurchase.quantity) || 1)), 99);
+    payload.directPurchase = {
+      productId: directPurchase.productId.trim(),
+      quantity,
+    };
+    if (
+      directPurchase.variantId &&
+      typeof directPurchase.variantId === 'string' &&
+      directPurchase.variantId.trim()
+    ) {
+      payload.directPurchase.variantId = directPurchase.variantId.trim();
+    }
+  }
+
+  if (paymentMethod && typeof paymentMethod === 'string' && paymentMethod.trim() !== 'online') {
+    payload.paymentMethod = paymentMethod.trim().toLowerCase();
+  }
+
+  if (idempotencyKey && typeof idempotencyKey === 'string' && idempotencyKey.trim()) {
+    payload.idempotencyKey = idempotencyKey.trim();
   }
 
   const response = await apiClient.post('orders', payload);

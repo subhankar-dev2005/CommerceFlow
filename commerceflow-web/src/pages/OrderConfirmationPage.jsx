@@ -230,11 +230,14 @@ export default function OrderConfirmationPage() {
   const shippingAddress = activeOrder.shippingAddress || {};
   const payment = activeOrder.payment || {};
   const paymentStatus = payment.status?.toLowerCase() || 'pending';
+  const isCod = payment.provider === 'cod';
   const isPending = paymentStatus === 'pending';
   const isFailed = paymentStatus === 'failed';
 
   const orderStatusBadge = getOrderStatusBadge(activeOrder.status);
-  const paymentStatusBadge = getPaymentStatusBadge(paymentStatus);
+  const paymentStatusBadge = isCod && isPending
+    ? { className: 'bg-amber-50 text-amber-800 border-amber-300', label: 'Due on Delivery' }
+    : getPaymentStatusBadge(paymentStatus);
   const isPaymentBusy = isCreatingPaymentOrder || isVerifyingPayment || isCheckoutOpen;
   const fin = normalizeOrderFinancials(activeOrder);
 
@@ -335,8 +338,27 @@ export default function OrderConfirmationPage() {
             </div>
           </div>
 
-          {/* Payment Status & Retry if needed */}
-          {(isPending || isFailed) && (
+          {/* Payment Status & Instructions for COD */}
+          {isCod && (
+            <div className="p-5 bg-[#EEF5F1] border border-[#123C32]/30 rounded-3xl space-y-3">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
+                <div className="text-left text-xs sm:text-sm text-[#123C32]">
+                  <div className="flex items-center gap-2">
+                    <p className="font-bold text-sm">Payment Method: Cash on Delivery</p>
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-[#123C32] text-white">
+                      {isPending ? 'Payment Due on Delivery' : paymentStatusBadge.label}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#123C32]/80 mt-1 leading-relaxed">
+                    Please keep <span className="font-bold text-[#123C32]">{formatPrice(fin.total)}</span> ready for our courier partner at delivery.
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Payment Status & Retry if needed (Online & UPI only) */}
+          {(isPending || isFailed) && !isCod && (
             <div className="p-5 bg-amber-50 border border-amber-200 rounded-3xl space-y-3">
               <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
                 <div className="text-left text-xs sm:text-sm text-amber-950">
@@ -378,9 +400,20 @@ export default function OrderConfirmationPage() {
           <div className="bg-white rounded-3xl border border-[#E5E9E6] p-6 sm:p-8 space-y-6">
             <div className="flex items-center justify-between pb-4 border-b border-[#E5E9E6]">
               <span className="text-xs font-bold uppercase tracking-wider text-[#66736D]">Status</span>
-              <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${orderStatusBadge.className}`}>
-                {orderStatusBadge.label}
-              </span>
+              <div className="flex items-center gap-2">
+                {isCod ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold border bg-[#EEF5F1] text-[#123C32] border-[#123C32]/30">
+                    Cash on Delivery
+                  </span>
+                ) : payment.method === 'upi' ? (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold border bg-[#EEF5F1] text-[#123C32] border-[#123C32]/30">
+                    UPI
+                  </span>
+                ) : null}
+                <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${orderStatusBadge.className}`}>
+                  {orderStatusBadge.label}
+                </span>
+              </div>
             </div>
 
             {/* Items */}

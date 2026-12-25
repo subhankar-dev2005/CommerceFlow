@@ -6,6 +6,7 @@ import Order from "./order.model.js";
 import Coupon from "../coupons/coupon.model.js";
 import CouponUsage from "../coupons/coupon-usage.model.js";
 import CouponReservation from "../coupons/coupon-reservation.model.js";
+import StoreSettings, { STORE_SETTINGS_SINGLETON_KEY } from "../settings/store-settings.model.js";
 import { normalizeCouponCode } from "../coupons/coupon.validator.js";
 import { evaluateCouponEligibility } from "../coupons/coupon.service.js";
 import compensateOrderRedemption from "./compensate-order-redemption.js";
@@ -51,7 +52,140 @@ function resolveVariantName(variant) {
 
 async function createOrder(req, res, next) {
   try {
-    const { addressId, couponCode } = req.body;
+    const {
+      addressId,
+      couponCode,
+      directPurchase,
+      paymentMethod = "online",
+      idempotencyKey: bodyIdempotencyKey
+    } = req.body;
+
+    const rawHeaderKey =
+      typeof req.headers?.["idempotency-key"] === "string"
+        ? req.headers["idempotency-key"].trim()
+        : "";
+    const rawBodyKey =
+      typeof bodyIdempotencyKey === "string"
+        ? bodyIdempotencyKey.trim()
+        : "";
+
+    if (rawHeaderKey && !/^[A-Za-z0-9_:-]{8,128}$/.test(rawHeaderKey)) {
+      throw new AppError(
+        "Invalid idempotency key format",
+        400,
+        [],
+        "VALIDATION_ERROR"
+      );
+    }
+
+    if (rawHeaderKey && rawBodyKey && rawHeaderKey !== rawBodyKey) {
+      throw new AppError(
+        "Conflicting idempotency keys provided",
+        400,
+        [],
+        "VALIDATION_ERROR"
+      );
+    }
+
+    const idempotencyKey = rawBodyKey || rawHeaderKey || null;
+    const normalizedMethod = String(paymentMethod || "online").toLowerCase();
+
+    const idempotencyPayloadHash = idempotencyKey
+      ? crypto
+          .createHash("sha256")
+          .update(
+            JSON.stringify({
+              addressId: String(addressId),
+              couponCode: couponCode ? normalizeCouponCode(couponCode) : null,
+              directPurchase: directPurchase
+                ? {
+                    productId: String(directPurchase.productId),
+                    quantity: Number(directPurchase.quantity || 1),
+                    variantId: directPurchase.variantId || null
+                  }
+                : null,
+              paymentMethod: normalizedMethod
+            })
+          )
+          .digest("hex")
+      : null;
+
+    if (idempotencyKey) {
+      const existingQuery = Order.findOne({
+        user: req.user._id,
+        idempotencyKey,
+        status: { $ne: "cancelled" }
+      });
+      const existingOrder =
+        typeof existingQuery?.select === "function"
+          ? await existingQuery.select("+idempotencyPayloadHash")
+          : await existingQuery;
+
+      if (existingOrder) {
+        if (
+          existingOrder.idempotencyPayloadHash &&
+          existingOrder.idempotencyPayloadHash !== idempotencyPayloadHash
+        ) {
+          throw new AppError(
+            "Idempotency key has already been used with different order parameters",
+            409,
+            [],
+            "IDEMPOTENCY_KEY_MISMATCH"
+          );
+        }
+
+        if (existingOrder.checkoutState === "in_progress") {
+          throw new AppError(
+            "An order creation request with this idempotency key is already in progress",
+            409,
+            [],
+            "ORDER_MUTATION_IN_PROGRESS"
+          );
+        }
+
+        if (existingOrder.checkoutState === "compensation_pending") {
+          throw new AppError(
+            "Order checkout reconciliation is pending",
+            409,
+            [],
+            "ORDER_COMPENSATION_PENDING"
+          );
+        }
+
+        return res.status(200).json({
+          success: true,
+          message: "Order already created",
+          data: {
+            order: existingOrder
+          },
+          requestId: req.requestId
+        });
+      }
+    }
+
+    if (normalizedMethod === "cod" || normalizedMethod === "upi") {
+      const storeSettings = await StoreSettings.findOne({
+        singletonKey: STORE_SETTINGS_SINGLETON_KEY
+      }).lean();
+
+      if (normalizedMethod === "cod" && storeSettings?.codEnabled === false) {
+        throw new AppError(
+          "Cash on Delivery is currently disabled",
+          400,
+          [],
+          "COD_DISABLED"
+        );
+      }
+
+      if (normalizedMethod === "upi" && storeSettings?.upiEnabled === false) {
+        throw new AppError(
+          "UPI payments are currently disabled",
+          400,
+          [],
+          "UPI_DISABLED"
+        );
+      }
+    }
 
     const address = await Address.findOne({
       _id: addressId,
@@ -67,17 +201,32 @@ async function createOrder(req, res, next) {
       );
     }
 
-    const cart = await Cart.findOne({
-      user: req.user._id
-    }).populate("items.product");
+    let cart = null;
+    let itemsToProcess = [];
 
-    if (!cart || cart.items.length === 0) {
-      throw new AppError(
-        "Cart is empty",
-        400,
-        [],
-        "CART_EMPTY"
-      );
+    if (directPurchase) {
+      itemsToProcess = [
+        {
+          product: directPurchase.productId,
+          quantity: directPurchase.quantity || 1,
+          variantId: directPurchase.variantId || null
+        }
+      ];
+    } else {
+      cart = await Cart.findOne({
+        user: req.user._id
+      }).populate("items.product");
+
+      if (!cart || cart.items.length === 0) {
+        throw new AppError(
+          "Cart is empty",
+          400,
+          [],
+          "CART_EMPTY"
+        );
+      }
+
+      itemsToProcess = cart.items;
     }
 
     const orderItems = [];
@@ -86,7 +235,7 @@ async function createOrder(req, res, next) {
     let totalQuantity = 0;
     let subtotal = 0;
 
-    for (const cartItem of cart.items) {
+    for (const cartItem of itemsToProcess) {
       const productId = cartItem.product?._id || cartItem.product;
 
       const product = await Product.findOne({
@@ -96,7 +245,9 @@ async function createOrder(req, res, next) {
 
       if (!product) {
         throw new AppError(
-          "A product in the cart is no longer available",
+          directPurchase
+            ? "Requested product is no longer available"
+            : "A product in the cart is no longer available",
           404,
           [],
           "PRODUCT_NOT_FOUND"
@@ -297,10 +448,17 @@ async function createOrder(req, res, next) {
       discountAmount: financials.discountAmount,
       total: financials.total,
       payment: {
-        provider: "razorpay",
+        provider: normalizedMethod === "cod" ? "cod" : "razorpay",
+        method: normalizedMethod,
         status: "pending",
         transactionId: ""
       },
+      ...(idempotencyKey
+        ? {
+            idempotencyKey,
+            idempotencyPayloadHash
+          }
+        : {}),
       shippingAddress,
       status: "pending",
       checkoutState: "in_progress",
@@ -330,7 +488,64 @@ async function createOrder(req, res, next) {
     }
 
     // Step 2 Checkpoint: Establish durable Order in MongoDB BEFORE side effects occur
-    const createdOrder = await Order.create(orderPayload);
+    let createdOrder;
+    try {
+      createdOrder = await Order.create(orderPayload);
+    } catch (createErr) {
+      if (idempotencyKey && createErr?.code === 11000) {
+        const racedQuery = Order.findOne({
+          user: req.user._id,
+          idempotencyKey,
+          status: { $ne: "cancelled" }
+        });
+        const racedOrder =
+          typeof racedQuery?.select === "function"
+            ? await racedQuery.select("+idempotencyPayloadHash")
+            : await racedQuery;
+
+        if (racedOrder) {
+          if (
+            racedOrder.idempotencyPayloadHash &&
+            racedOrder.idempotencyPayloadHash !== idempotencyPayloadHash
+          ) {
+            throw new AppError(
+              "Idempotency key has already been used with different order parameters",
+              409,
+              [],
+              "IDEMPOTENCY_KEY_MISMATCH"
+            );
+          }
+
+          if (racedOrder.checkoutState === "in_progress") {
+            throw new AppError(
+              "An order creation request with this idempotency key is already in progress",
+              409,
+              [],
+              "ORDER_MUTATION_IN_PROGRESS"
+            );
+          }
+
+          if (racedOrder.checkoutState === "compensation_pending") {
+            throw new AppError(
+              "Order checkout reconciliation is pending",
+              409,
+              [],
+              "ORDER_COMPENSATION_PENDING"
+            );
+          }
+
+          return res.status(200).json({
+            success: true,
+            message: "Order already created",
+            data: {
+              order: racedOrder
+            },
+            requestId: req.requestId
+          });
+        }
+      }
+      throw createErr;
+    }
 
     const deductedItems = [];
     let reservedCoupon = null;
@@ -603,11 +818,13 @@ async function createOrder(req, res, next) {
       });
       createdOrder.checkoutState = "none";
 
-      // Cart clearing strictly occurs ONLY after all order, coupon, and usage operations succeed
-      cart.items = [];
-      cart.coupon = null;
+      // Cart clearing strictly occurs ONLY after all order, coupon, and usage operations succeed for regular cart checkout
+      if (!directPurchase && cart) {
+        cart.items = [];
+        cart.coupon = null;
 
-      await cart.save();
+        await cart.save();
+      }
 
       return res.status(201).json({
         success: true,

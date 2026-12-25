@@ -28,6 +28,12 @@ function installStatefulOrderMocks(stateRef) {
     if (filter.status?.$ne && doc.status === filter.status.$ne) {
       return null;
     }
+    if (
+      Array.isArray(filter.checkoutState?.$nin) &&
+      filter.checkoutState.$nin.includes(doc.checkoutState)
+    ) {
+      return null;
+    }
     if (filter["payment.provider"] && doc.payment?.provider !== filter["payment.provider"]) {
       return null;
     }
@@ -68,10 +74,19 @@ describe("confirmCodPayment Controller, Schema & Concurrency Unit Tests", () => 
     vi.restoreAllMocks();
   });
 
-  it("includes 'cod' in Order payment.provider enum without adding unrelated payment.method field", () => {
+  it("includes 'cod' in Order payment.provider enum and exposes Batch 2 payment.method enum", () => {
     const providerPath = Order.schema.path("payment.provider");
     expect(providerPath?.enumValues).toEqual(["stripe", "razorpay", "cod"]);
-    expect(Order.schema.path("payment.method")).toBeUndefined();
+    const methodPath = Order.schema.path("payment.method");
+    expect(methodPath?.enumValues).toEqual([
+      "card",
+      "upi",
+      "netbanking",
+      "wallet",
+      "cod",
+      "online",
+      "other"
+    ]);
   });
 
   it("validates 24-hex ObjectId parameter in confirmCodPaymentSchema", () => {
@@ -231,6 +246,7 @@ describe("confirmCodPayment Controller, Schema & Concurrency Unit Tests", () => 
       {
         _id: mockOrderId,
         status: { $ne: "cancelled" },
+        checkoutState: { $nin: ["in_progress", "compensation_pending"] },
         "payment.provider": "cod",
         "payment.status": { $nin: ["paid", "refunded"] }
       },
@@ -440,5 +456,38 @@ describe("confirmCodPayment Controller, Schema & Concurrency Unit Tests", () => 
     expect(state.transitionCount).toBe(1);
     expect(res.status).toHaveBeenCalledWith(200);
     expect(errorLog).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects COD confirmation when checkoutState is in_progress or compensation_pending", async () => {
+    for (const [checkoutState, expectedCode] of [
+      ["in_progress", "ORDER_CHECKOUT_IN_PROGRESS"],
+      ["compensation_pending", "ORDER_COMPENSATION_PENDING"]
+    ]) {
+      const state = {
+        transitionCount: 0,
+        doc: {
+          _id: mockOrderId,
+          status: "pending",
+          checkoutState,
+          total: 199,
+          payment: { provider: "cod", status: "pending", transactionId: "" }
+        }
+      };
+      installStatefulOrderMocks(state);
+
+      const req = {
+        params: { orderId: mockOrderId },
+        user: { _id: "admin-user-id", role: "admin" }
+      };
+      const res = { status: vi.fn().mockReturnThis(), json: vi.fn() };
+      const next = vi.fn();
+
+      await confirmCodPayment(req, res, next);
+
+      expect(state.transitionCount).toBe(0);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next.mock.calls[0][0].statusCode).toBe(400);
+      expect(next.mock.calls[0][0].code).toBe(expectedCode);
+    }
   });
 });

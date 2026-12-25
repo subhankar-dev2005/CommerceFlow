@@ -39,6 +39,24 @@ async function verifyPayment(req, res, next) {
       );
     }
 
+    if (order.payment?.provider === "cod") {
+      throw new AppError(
+        "Cannot verify online payment for a Cash on Delivery order",
+        400,
+        [],
+        "COD_ORDER_ONLINE_PAYMENT_PROHIBITED"
+      );
+    }
+
+    if (order.payment?.provider && order.payment.provider !== "razorpay") {
+      throw new AppError(
+        `Order payment provider "${order.payment.provider}" does not support Razorpay verification`,
+        400,
+        [],
+        "UNSUPPORTED_PAYMENT_PROVIDER"
+      );
+    }
+
     if (order.checkoutState === "in_progress") {
       throw new AppError(
         "Cannot verify payment for an order with checkout in progress",
@@ -152,25 +170,133 @@ async function verifyPayment(req, res, next) {
       );
     }
 
-    order.payment.status = "paid";
-    order.payment.transactionId = razorpayPaymentId;
-    order.payment.capturedAmount = payment.amount / 100;
-    order.payment.capturedAmountPaise = payment.amount;
+    const paymentSetFields = {
+      "payment.status": "paid",
+      "payment.transactionId": razorpayPaymentId,
+      "payment.capturedAmount": payment.amount / 100,
+      "payment.capturedAmountPaise": payment.amount,
+      ...(payment.method ? { "payment.method": payment.method } : {})
+    };
 
+    const baseVerifyFilter = {
+      _id: orderId,
+      user: req.user._id,
+      checkoutState: { $nin: ["in_progress", "compensation_pending"] },
+      "payment.provider": { $nin: ["cod", "stripe"] },
+      "payment.status": { $nin: ["paid", "refunded"] }
+    };
+
+    let updatedOrder = null;
     if (order.status === "pending") {
-      order.status = "confirmed";
+      updatedOrder = await Order.findOneAndUpdate(
+        { ...baseVerifyFilter, status: "pending" },
+        { $set: { ...paymentSetFields, status: "confirmed" } },
+        { returnDocument: "after" }
+      );
+    } else {
+      updatedOrder = await Order.findOneAndUpdate(
+        { ...baseVerifyFilter, status: { $nin: ["cancelled", "pending"] } },
+        { $set: paymentSetFields },
+        { returnDocument: "after" }
+      );
     }
 
-    await order.save();
+    if (!updatedOrder) {
+      const latestOrder = await Order.findOne({
+        _id: orderId,
+        user: req.user._id
+      });
+
+      if (!latestOrder) {
+        throw new AppError("Order not found", 404, [], "ORDER_NOT_FOUND");
+      }
+      if (latestOrder.status === "cancelled") {
+        throw new AppError(
+          "Cannot verify payment for a cancelled order",
+          400,
+          [],
+          "ORDER_CANCELLED"
+        );
+      }
+      if (latestOrder.payment?.provider === "cod") {
+        throw new AppError(
+          "Cannot verify online payment for a Cash on Delivery order",
+          400,
+          [],
+          "COD_ORDER_ONLINE_PAYMENT_PROHIBITED"
+        );
+      }
+      if (latestOrder.payment?.provider && latestOrder.payment.provider !== "razorpay") {
+        throw new AppError(
+          `Order payment provider "${latestOrder.payment.provider}" does not support Razorpay verification`,
+          400,
+          [],
+          "UNSUPPORTED_PAYMENT_PROVIDER"
+        );
+      }
+      if (latestOrder.checkoutState === "in_progress") {
+        throw new AppError(
+          "Cannot verify payment for an order with checkout in progress",
+          400,
+          [],
+          "ORDER_CHECKOUT_IN_PROGRESS"
+        );
+      }
+      if (latestOrder.checkoutState === "compensation_pending") {
+        throw new AppError(
+          "Cannot verify payment for an order requiring reconciliation",
+          400,
+          [],
+          "ORDER_COMPENSATION_PENDING"
+        );
+      }
+      if (latestOrder.payment?.status === "refunded") {
+        throw new AppError(
+          "Cannot verify payment for a refunded order",
+          400,
+          [],
+          "ORDER_ALREADY_REFUNDED"
+        );
+      }
+      if (latestOrder.payment?.status === "paid") {
+        return res.status(200).json({
+          success: true,
+          message: "Payment already verified",
+          data: {
+            orderId: latestOrder._id,
+            paymentStatus: latestOrder.payment.status,
+            transactionId: latestOrder.payment.transactionId
+          },
+          requestId: req.requestId
+        });
+      }
+
+      if (latestOrder.status !== "pending") {
+        updatedOrder = await Order.findOneAndUpdate(
+          { ...baseVerifyFilter, status: { $nin: ["cancelled", "pending"] } },
+          { $set: paymentSetFields },
+          { returnDocument: "after" }
+        );
+      }
+
+      if (!updatedOrder) {
+        throw new AppError(
+          "Order state changed concurrently; payment verification could not be finalized",
+          409,
+          [],
+          "ORDER_STATE_CONFLICT"
+        );
+      }
+    }
 
     return res.status(200).json({
       success: true,
       message: "Payment verified successfully",
       data: {
-        orderId: order._id,
-        paymentStatus: order.payment.status,
-        transactionId: order.payment.transactionId,
-        orderStatus: order.status
+        orderId: updatedOrder._id,
+        paymentStatus: updatedOrder.payment.status,
+        transactionId: updatedOrder.payment.transactionId,
+        orderStatus: updatedOrder.status
       },
       requestId: req.requestId
     });
