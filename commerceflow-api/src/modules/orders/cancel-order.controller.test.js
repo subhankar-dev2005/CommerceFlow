@@ -321,7 +321,8 @@ describe("cancelOrder", () => {
       {
         _id: "507f1f77bcf86cd799439011",
         user: "507f1f77bcf86cd799439012",
-        status: { $nin: ["delivered", "cancelled"] }
+        status: { $nin: ["delivered", "cancelled"] },
+        $nor: [{ "payment.provider": "cod", "payment.status": "paid" }]
       },
       {
         $set: {
@@ -532,7 +533,8 @@ describe("cancelOrder", () => {
         {
           _id: "507f1f77bcf86cd799439011",
           user: "507f1f77bcf86cd799439012",
-          status: { $nin: ["delivered", "cancelled"] }
+          status: { $nin: ["delivered", "cancelled"] },
+          $nor: [{ "payment.provider": "cod", "payment.status": "paid" }]
         },
         {
           $set: {

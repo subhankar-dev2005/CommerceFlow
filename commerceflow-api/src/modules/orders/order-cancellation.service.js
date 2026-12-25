@@ -9,6 +9,23 @@ export const CANCELLABLE_STATUSES = Object.freeze([
   "processing"
 ]);
 
+const COD_NOT_PAID_FILTER = Object.freeze({
+  $nor: [{ "payment.provider": "cod", "payment.status": "paid" }]
+});
+
+function isCodPaidOrder(order) {
+  return order?.payment?.provider === "cod" && order?.payment?.status === "paid";
+}
+
+function throwCodPaidCancellationError() {
+  throw new AppError(
+    "Cannot cancel an order after Cash on Delivery payment has been collected",
+    409,
+    [],
+    "COD_PAID_ORDER_CANNOT_BE_CANCELLED"
+  );
+}
+
 /**
  * Checks whether an error signifies an ambiguous transaction commit outcome
  * where the commit state on the database cluster cannot be deterministically known
@@ -170,7 +187,8 @@ export async function cancelOrderWithInventoryRestoration({
           const transitionedOrder = await Order.findOneAndUpdate(
             {
               _id: orderId,
-              status: { $in: CANCELLABLE_STATUSES }
+              status: { $in: CANCELLABLE_STATUSES },
+              ...COD_NOT_PAID_FILTER
             },
             updateDoc,
             { new: true, session }
@@ -180,6 +198,17 @@ export async function cancelOrderWithInventoryRestoration({
             const existingOrder = await Order.findById(orderId);
             if (!existingOrder) {
               throw new AppError("Order not found", 404, [], "ORDER_NOT_FOUND");
+            }
+            if (!CANCELLABLE_STATUSES.includes(existingOrder.status)) {
+              throw new AppError(
+                `Cannot change order status from ${existingOrder.status} to cancelled`,
+                400,
+                [],
+                "INVALID_ORDER_STATUS_TRANSITION"
+              );
+            }
+            if (isCodPaidOrder(existingOrder)) {
+              throwCodPaidCancellationError();
             }
             throw new AppError(
               `Cannot change order status from ${existingOrder.status} to cancelled`,
@@ -251,6 +280,10 @@ export async function cancelOrderWithInventoryRestoration({
             );
           }
 
+          if (isCodPaidOrder(existingOrder)) {
+            throwCodPaidCancellationError();
+          }
+
           const updateDoc = {
             $set: {
               status: "cancelled",
@@ -267,13 +300,45 @@ export async function cancelOrderWithInventoryRestoration({
             {
               _id: orderId,
               user: userId,
-              status: { $nin: ["delivered", "cancelled"] }
+              status: { $nin: ["delivered", "cancelled"] },
+              ...COD_NOT_PAID_FILTER
             },
             updateDoc,
             { new: true, session }
           );
 
           if (!transitionedOrder) {
+            const latestOrder = await Order.findById(orderId);
+            if (!latestOrder) {
+              throw new AppError("Order not found", 404, [], "ORDER_NOT_FOUND");
+            }
+            if (userId && latestOrder.user.toString() !== userId.toString()) {
+              throw new AppError(
+                "You are not allowed to cancel this order",
+                403,
+                [],
+                "ORDER_ACCESS_DENIED"
+              );
+            }
+            if (latestOrder.status === "delivered") {
+              throw new AppError(
+                "Delivered orders cannot be cancelled",
+                400,
+                [],
+                "ORDER_CANNOT_BE_CANCELLED"
+              );
+            }
+            if (latestOrder.status === "cancelled") {
+              throw new AppError(
+                "Order is already cancelled",
+                400,
+                [],
+                "ORDER_ALREADY_CANCELLED"
+              );
+            }
+            if (isCodPaidOrder(latestOrder)) {
+              throwCodPaidCancellationError();
+            }
             throw new AppError(
               "Order is already cancelled",
               400,

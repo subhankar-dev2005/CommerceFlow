@@ -126,7 +126,7 @@ const paymentSchema = new mongoose.Schema(
   {
     provider: {
       type: String,
-      enum: ["stripe", "razorpay"],
+      enum: ["stripe", "razorpay", "cod"],
       required: true
     },
 

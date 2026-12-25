@@ -342,6 +342,16 @@ const updateShipmentSchema = z.object({
   query: z.object({}).optional()
 });
 
+const confirmCodPaymentSchema = z.object({
+  params: z.object({
+    orderId: z
+      .string()
+      .regex(/^[0-9a-fA-F]{24}$/, "Invalid order ID")
+  }),
+  body: z.object({}).optional(),
+  query: z.object({}).optional()
+});
+
 export {
   createOrderSchema,
   getOrdersSchema,
@@ -349,5 +359,6 @@ export {
   updateOrderStatusSchema,
   cancelOrderSchema,
   getAdminOrdersSchema,
-  updateShipmentSchema
+  updateShipmentSchema,
+  confirmCodPaymentSchema
 };

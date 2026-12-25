@@ -10,6 +10,7 @@ import getOrder from "./get-order.controller.js";
 import updateOrderStatus from "./update-order-status.controller.js";
 import cancelOrder from "./cancel-order.controller.js";
 import updateShipment from "./update-shipment.controller.js";
+import confirmCodPayment from "./confirm-cod-payment.controller.js";
 
 import {
   createOrderSchema,
@@ -17,7 +18,8 @@ import {
   getOrderSchema,
   updateOrderStatusSchema,
   cancelOrderSchema,
-  updateShipmentSchema
+  updateShipmentSchema,
+  confirmCodPaymentSchema
 } from "./order.validator.js";
 
 import adminMiddleware from "../../common/middleware/admin.middleware.js";
@@ -69,6 +71,15 @@ router.put(
   csrfMiddleware,
   validate(updateShipmentSchema),
   updateShipment
+);
+
+router.post(
+  "/:orderId/confirm-cod-payment",
+  authMiddleware,
+  adminMiddleware,
+  csrfMiddleware,
+  validate(confirmCodPaymentSchema),
+  confirmCodPayment
 );
 
 export default router;

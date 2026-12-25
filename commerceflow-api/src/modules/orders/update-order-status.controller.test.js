@@ -209,7 +209,8 @@ describe("updateOrderStatus", () => {
         expect(Order.findOneAndUpdate).toHaveBeenCalledWith(
           {
             _id: "507f1f77bcf86cd799439011",
-            status: { $in: ["pending", "confirmed", "processing"] }
+            status: { $in: ["pending", "confirmed", "processing"] },
+            $nor: [{ "payment.provider": "cod", "payment.status": "paid" }]
           },
           {
             $set: {
@@ -421,7 +422,8 @@ describe("updateOrderStatus", () => {
     expect(Order.findOneAndUpdate).toHaveBeenCalledWith(
       {
         _id: "507f1f77bcf86cd799439011",
-        status: { $in: ["pending", "confirmed", "processing"] }
+        status: { $in: ["pending", "confirmed", "processing"] },
+        $nor: [{ "payment.provider": "cod", "payment.status": "paid" }]
       },
       {
         $set: {
@@ -640,7 +642,8 @@ describe("updateOrderStatus", () => {
       expect(call).toEqual([
         {
           _id: orderId,
-          status: { $in: ["pending", "confirmed", "processing"] }
+          status: { $in: ["pending", "confirmed", "processing"] },
+          $nor: [{ "payment.provider": "cod", "payment.status": "paid" }]
         },
         {
           $set: {
@@ -889,7 +892,8 @@ describe("updateOrderStatus", () => {
       expect(Order.findOneAndUpdate).toHaveBeenCalledWith(
         {
           _id: orderId,
-          status: { $in: ["pending", "confirmed", "processing"] }
+          status: { $in: ["pending", "confirmed", "processing"] },
+          $nor: [{ "payment.provider": "cod", "payment.status": "paid" }]
         },
         {
           $set: {

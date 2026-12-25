@@ -4,10 +4,20 @@ import authMiddleware from "../common/middleware/auth.middleware.js";
 
 import authorize from "../common/middleware/authorize.middleware.js";
 
+import csrfMiddleware from "../common/middleware/csrf.middleware.js";
+
 import validate from "../common/middleware/validate.middleware.js";
 
 import getAdminOrders from "../modules/orders/get-admin-orders.controller.js";
-import { getAdminOrdersSchema } from "../modules/orders/order.validator.js";
+import updateOrderStatus from "../modules/orders/update-order-status.controller.js";
+import updateShipment from "../modules/orders/update-shipment.controller.js";
+import confirmCodPayment from "../modules/orders/confirm-cod-payment.controller.js";
+import {
+  getAdminOrdersSchema,
+  updateOrderStatusSchema,
+  updateShipmentSchema,
+  confirmCodPaymentSchema,
+} from "../modules/orders/order.validator.js";
 import adminCouponRoutes from "../modules/coupons/admin-coupon.routes.js";
 import adminCustomerRoutes from "../modules/users/admin-customer.routes.js";
 import adminUserRoutes from "../modules/users/admin-user.routes.js";
@@ -60,6 +70,33 @@ router.get(
   authorize("admin"),
   validate(getAdminOrdersSchema),
   getAdminOrders
+);
+
+router.patch(
+  "/orders/:orderId/status",
+  authMiddleware,
+  authorize("admin"),
+  csrfMiddleware,
+  validate(updateOrderStatusSchema),
+  updateOrderStatus
+);
+
+router.put(
+  "/orders/:orderId/shipment",
+  authMiddleware,
+  authorize("admin"),
+  csrfMiddleware,
+  validate(updateShipmentSchema),
+  updateShipment
+);
+
+router.post(
+  "/orders/:orderId/confirm-cod-payment",
+  authMiddleware,
+  authorize("admin"),
+  csrfMiddleware,
+  validate(confirmCodPaymentSchema),
+  confirmCodPayment
 );
 
 router.use("/coupons", adminCouponRoutes);
