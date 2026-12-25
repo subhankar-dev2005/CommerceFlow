@@ -30,6 +30,7 @@ const router = Router();
 router.post(
   "/",
   authMiddleware,
+  csrfMiddleware,
   validate(createOrderSchema),
   createOrder
 );
@@ -60,6 +61,7 @@ router.patch(
 router.patch(
   "/:orderId/cancel",
   authMiddleware,
+  csrfMiddleware,
   validate(cancelOrderSchema),
   cancelOrder
 );

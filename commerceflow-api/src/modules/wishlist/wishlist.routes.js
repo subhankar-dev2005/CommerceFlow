@@ -1,6 +1,7 @@
-﻿import { Router } from "express";
+import { Router } from "express";
 
 import authMiddleware from "../../common/middleware/auth.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 
 import addWishlistItem from "./add-wishlist-item.controller.js";
@@ -24,6 +25,7 @@ router.get(
 router.post(
   "/items",
   authMiddleware,
+  csrfMiddleware,
   validate(addWishlistItemSchema),
   addWishlistItem
 );
@@ -31,6 +33,7 @@ router.post(
 router.delete(
   "/items/:productId",
   authMiddleware,
+  csrfMiddleware,
   validate(wishlistProductIdParamSchema),
   removeWishlistItem
 );
@@ -38,6 +41,7 @@ router.delete(
 router.delete(
   "/",
   authMiddleware,
+  csrfMiddleware,
   clearWishlist
 );
 

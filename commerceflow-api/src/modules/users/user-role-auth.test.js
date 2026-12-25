@@ -734,7 +734,7 @@ describe("User Role Authentication & Authorization Security Tests", () => {
       expect(orderSuperAdminRes.body.error.code).toBe("ADMIN_ACCESS_REQUIRED");
     });
 
-    it("preserves public GETs, immutable audit-log 405, retired MFA 410, webhook exemption, and untouched customer order route", async () => {
+    it("preserves public GETs, immutable audit-log 405, retired MFA 410, webhook exemption, and CSRF-protected customer order validation", async () => {
       const publicBannerImgRes = await request(app).get("/api/v1/admin/banners/images/invalid.txt");
       expect(publicBannerImgRes.status).toBe(400);
 
@@ -762,6 +762,8 @@ describe("User Role Authentication & Authorization Security Tests", () => {
       const customerOrderRes = await request(app)
         .post("/api/v1/orders")
         .set("Cookie", `auth_token=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({});
       expect(customerOrderRes.status).toBe(400);
       expect(customerOrderRes.body.error.code).toBe("VALIDATION_ERROR");

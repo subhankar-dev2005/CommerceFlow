@@ -1,5 +1,6 @@
 import { Router } from "express";
 import authMiddleware from "../../common/middleware/auth.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 import {
   createReturn,
@@ -20,6 +21,7 @@ const router = Router();
 router.post(
   "/orders/:orderId/returns",
   authMiddleware,
+  csrfMiddleware,
   validate(createReturnSchema),
   createReturn
 );
@@ -41,6 +43,7 @@ router.get(
 router.post(
   "/returns/:returnId/cancel",
   authMiddleware,
+  csrfMiddleware,
   validate(cancelReturnSchema),
   cancelReturn
 );

@@ -187,6 +187,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           customerNote: "Zipper is broken",
@@ -226,6 +228,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "damaged",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -269,6 +273,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "damaged",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -297,6 +303,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "damaged",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -323,6 +331,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "damaged",
           items: [{ productId: product._id.toString(), quantity: 0 }]
@@ -349,6 +359,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 5 }] // ordered 2, trying 5
@@ -376,6 +388,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res1 = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "size_fit",
           items: [{ productId: product._id.toString(), quantity: 2 }]
@@ -387,6 +401,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res2 = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "size_fit",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -415,6 +431,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -470,6 +488,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "wrong_item",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -541,6 +561,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           customerId: fakeOtherUserId, // Client attempts to forge customer
@@ -571,6 +593,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const res = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           totalRefundAmount: 999999, // Client attempts to inflate refund amount
@@ -610,6 +634,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "changed_mind",
           items: [{ productId: product._id.toString(), quantity: 2 }]
@@ -645,6 +671,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "size_fit",
           items: [{ productId: product._id.toString(), quantity: 3 }]
@@ -655,6 +683,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       await request(app)
         .post(`/api/v1/returns/${returnId}/cancel`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({});
 
       const checkProduct = await Product.findById(product._id);
@@ -678,6 +708,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 2 }]
@@ -705,6 +737,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 3 }]
@@ -767,6 +801,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "size_fit",
           items: [
@@ -835,6 +871,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "wrong_item",
           items: [{ productId: product._id.toString(), variantId: "var_nf_1", quantity: 2 }]
@@ -895,6 +933,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "damaged",
           items: [{ productId: product._id.toString(), variantId: "var_to_delete", quantity: 2 }]
@@ -955,6 +995,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 2 }]
@@ -1005,6 +1047,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 5 }]
@@ -1098,6 +1142,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -1209,6 +1255,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -1271,6 +1319,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "changed_mind",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -1336,6 +1386,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -1376,6 +1428,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "changed_mind",
           items: [{ productId: product._id.toString(), quantity: 1 }]
@@ -1417,6 +1471,8 @@ describe("Production Order Returns & RMA Lifecycle Integration Tests", () => {
       const createRes = await request(app)
         .post(`/api/v1/orders/${order._id}/returns`)
         .set("Cookie", `${AUTH_COOKIE_NAME}=${customerToken}`)
+        .set("Origin", "http://localhost:5173")
+        .set("X-CommerceFlow-Client", "web")
         .send({
           reason: "defective",
           items: [{ productId: product._id.toString(), quantity: 1 }]

@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import authMiddleware from "../../common/middleware/auth.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 
 import createPaymentOrder from "./create-payment-order.controller.js";
@@ -17,6 +18,7 @@ const router = Router();
 router.post(
   "/orders/:orderId",
   authMiddleware,
+  csrfMiddleware,
   validate(paymentOrderSchema),
   createPaymentOrder
 );
@@ -24,6 +26,7 @@ router.post(
 router.post(
   "/orders/:orderId/verify",
   authMiddleware,
+  csrfMiddleware,
   validate(verifyPaymentSchema),
   verifyPayment
 );

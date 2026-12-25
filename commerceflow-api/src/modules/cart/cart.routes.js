@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import authMiddleware from "../../common/middleware/auth.middleware.js";
+import csrfMiddleware from "../../common/middleware/csrf.middleware.js";
 import validate from "../../common/middleware/validate.middleware.js";
 
 import {
@@ -37,6 +38,7 @@ router.get(
 router.post(
   "/coupon",
   authMiddleware,
+  csrfMiddleware,
   validate(applyCouponSchema),
   applyCoupon
 );
@@ -44,6 +46,7 @@ router.post(
 router.delete(
   "/coupon",
   authMiddleware,
+  csrfMiddleware,
   validate(removeCouponSchema),
   removeCoupon
 );
@@ -51,6 +54,7 @@ router.delete(
 router.post(
   "/merge",
   authMiddleware,
+  csrfMiddleware,
   validate(mergeCartSchema),
   mergeCart
 );
@@ -58,6 +62,7 @@ router.post(
 router.post(
   "/items",
   authMiddleware,
+  csrfMiddleware,
   validate(addToCartSchema),
   addToCart
 );
@@ -65,6 +70,7 @@ router.post(
 router.patch(
   "/items/:productId",
   authMiddleware,
+  csrfMiddleware,
   validate(updateCartItemSchema),
   updateCartItem
 );
@@ -72,6 +78,7 @@ router.patch(
 router.delete(
   "/items/:productId",
   authMiddleware,
+  csrfMiddleware,
   validate(removeCartItemSchema),
   removeCartItem
 );
@@ -79,6 +86,7 @@ router.delete(
 router.delete(
   "/",
   authMiddleware,
+  csrfMiddleware,
   clearCart
 );
 

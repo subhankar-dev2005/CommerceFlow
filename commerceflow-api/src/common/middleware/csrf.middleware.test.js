@@ -1,4 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import request from "supertest";
+import { createApp } from "../../app.js";
+import { AUTH_COOKIE_NAME } from "../../config/cookie.js";
+import generateToken from "../../utils/generate-token.js";
+import User from "../../modules/users/user.model.js";
+import Order from "../../modules/orders/order.model.js";
+import WishlistItem from "../../modules/wishlist/wishlist-item.model.js";
 import AppError from "../errors/app-error.js";
 import {
   DEV_TEST_LOOPBACK_ORIGINS,
@@ -81,7 +88,8 @@ describe("csrfMiddleware unit & security contract tests", () => {
       const req = createMockReq({
         headers: {
           host: "evil-spoofed-host.example.com",
-          "x-forwarded-host": "evil-spoofed-host.example.com"
+          "x-forwarded-host": "evil-spoofed-host.example.com",
+          "x-forwarded-proto": "https"
         },
         corsOrigin: "https://shop.example.com"
       });
@@ -278,6 +286,181 @@ describe("csrfMiddleware unit & security contract tests", () => {
       expect(err).toBeInstanceOf(AppError);
       expect(err.statusCode).toBe(403);
       expect(err.code).toBe("CSRF_HEADER_INVALID");
+    });
+
+    it("rejects cookie-authenticated mutations when Host or forwarded headers match an untrusted Origin", () => {
+      const req = createMockReq({
+        method: "POST",
+        cookies: { auth_token: "jwt-token" },
+        headers: {
+          host: "attacker.evil.com",
+          "x-forwarded-host": "attacker.evil.com",
+          "x-forwarded-proto": "https",
+          origin: "https://attacker.evil.com",
+          "x-commerceflow-client": "web"
+        }
+      });
+
+      csrfMiddleware(req, res, next);
+
+      const err = next.mock.calls[0][0];
+      expect(err).toBeInstanceOf(AppError);
+      expect(err.statusCode).toBe(403);
+      expect(err.code).toBe("CSRF_ORIGIN_INVALID");
+    });
+  });
+
+  describe("Integration: Customer Mutation Routes Protected Against CSRF", () => {
+    const TRUSTED_ORIGIN = "http://localhost:3000";
+    const UNTRUSTED_ORIGIN = "https://attacker.evil.com";
+    const validId = "507f1f77bcf86cd799439099";
+
+    const mockCustomer = {
+      _id: "507f1f77bcf86cd799439011",
+      name: "Test Customer",
+      email: "customer@example.com",
+      role: "customer",
+      isActive: true,
+      tokenVersion: 0,
+      save: vi.fn().mockResolvedValue(true)
+    };
+
+    const validToken = generateToken({
+      userId: mockCustomer._id,
+      email: mockCustomer.email,
+      role: mockCustomer.role,
+      tokenVersion: 0
+    });
+
+    let app;
+
+    beforeEach(() => {
+      vi.restoreAllMocks();
+      vi.spyOn(User, "findById").mockResolvedValue(mockCustomer);
+      app = createApp({ corsOrigin: TRUSTED_ORIGIN });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    const customerMutationTargets = [
+      { method: "post", path: "/api/v1/cart/coupon", body: { code: "SAVE10" } },
+      { method: "delete", path: "/api/v1/cart/coupon" },
+      { method: "post", path: "/api/v1/cart/merge", body: { items: [] } },
+      { method: "post", path: "/api/v1/cart/items", body: { productId: validId, quantity: 1 } },
+      { method: "patch", path: `/api/v1/cart/items/${validId}`, body: { quantity: 2 } },
+      { method: "delete", path: `/api/v1/cart/items/${validId}` },
+      { method: "delete", path: "/api/v1/cart" },
+      { method: "post", path: "/api/v1/wishlist/items", body: { productId: validId } },
+      { method: "delete", path: `/api/v1/wishlist/items/${validId}` },
+      { method: "delete", path: "/api/v1/wishlist" },
+      { method: "post", path: `/api/v1/payments/orders/${validId}`, body: {} },
+      { method: "post", path: `/api/v1/payments/orders/${validId}/verify`, body: {} },
+      { method: "post", path: "/api/v1/recently-viewed", body: { productId: validId } },
+      { method: "delete", path: "/api/v1/recently-viewed" },
+      { method: "post", path: "/api/v1/recently-viewed/merge", body: { productIds: [validId] } },
+      { method: "post", path: `/api/v1/orders/${validId}/returns`, body: { reason: "defective" } },
+      { method: "post", path: `/api/v1/returns/${validId}/cancel`, body: {} },
+      { method: "post", path: "/api/v1/orders", body: { addressId: validId } },
+      { method: "patch", path: `/api/v1/orders/${validId}/cancel`, body: { reason: "changed_mind" } }
+    ];
+
+    it("rejects all cookie-authenticated customer mutations missing X-CommerceFlow-Client: web with 403 CSRF_HEADER_MISSING", async () => {
+      const orderCreateSpy = vi.spyOn(Order, "create");
+
+      for (const target of customerMutationTargets) {
+        let req = request(app)[target.method](target.path)
+          .set("Cookie", `${AUTH_COOKIE_NAME}=${validToken}`)
+          .set("Origin", TRUSTED_ORIGIN);
+        if (target.body !== undefined) {
+          req = req.send(target.body);
+        }
+
+        const res = await req;
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe("CSRF_HEADER_MISSING");
+      }
+
+      expect(orderCreateSpy).not.toHaveBeenCalled();
+    });
+
+    it("rejects cookie-authenticated customer mutations from untrusted or poisoned Origins with 403 CSRF_ORIGIN_INVALID", async () => {
+      for (const target of customerMutationTargets) {
+        let req = request(app)[target.method](target.path)
+          .set("Cookie", `${AUTH_COOKIE_NAME}=${validToken}`)
+          .set("Host", "attacker.evil.com")
+          .set("X-Forwarded-Host", "attacker.evil.com")
+          .set("X-Forwarded-Proto", "https")
+          .set("Origin", UNTRUSTED_ORIGIN)
+          .set("X-CommerceFlow-Client", "web");
+        if (target.body !== undefined) {
+          req = req.send(target.body);
+        }
+
+        const res = await req;
+        expect(res.status).toBe(403);
+        expect(res.body.error?.code).toBe("CSRF_ORIGIN_INVALID");
+      }
+    });
+
+    it("permits cookie-authenticated customer mutations with trusted Origin and X-CommerceFlow-Client: web", async () => {
+      vi.spyOn(WishlistItem, "deleteOne").mockResolvedValue({ deletedCount: 1 });
+
+      const wishlistDeleteRes = await request(app)
+        .delete(`/api/v1/wishlist/items/${validId}`)
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${validToken}`)
+        .set("Origin", TRUSTED_ORIGIN)
+        .set("X-CommerceFlow-Client", "web");
+
+      expect(wishlistDeleteRes.status).toBe(200);
+      expect(wishlistDeleteRes.body.success).toBe(true);
+
+      const orderValidationRes = await request(app)
+        .post("/api/v1/orders")
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${validToken}`)
+        .set("Origin", TRUSTED_ORIGIN)
+        .set("X-CommerceFlow-Client", "web")
+        .send({});
+
+      expect(orderValidationRes.status).toBe(400);
+      expect(orderValidationRes.body.error?.code).toBe("VALIDATION_ERROR");
+    });
+
+    it("preserves Bearer-only non-browser compatibility without cookies or CSRF header", async () => {
+      vi.spyOn(WishlistItem, "deleteOne").mockResolvedValue({ deletedCount: 1 });
+
+      const res = await request(app)
+        .delete(`/api/v1/wishlist/items/${validId}`)
+        .set("Authorization", `Bearer ${validToken}`);
+
+      expect(res.status).toBe(200);
+      expect(res.body.success).toBe(true);
+    });
+
+    it("preserves safe GET exemptions and payment webhook signature-verification exemption", async () => {
+      vi.spyOn(Order, "find").mockReturnValue({
+        sort: vi.fn().mockReturnThis(),
+        skip: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        lean: vi.fn().mockResolvedValue([])
+      });
+      vi.spyOn(Order, "countDocuments").mockResolvedValue(0);
+
+      const getOrdersRes = await request(app)
+        .get("/api/v1/orders")
+        .set("Cookie", `${AUTH_COOKIE_NAME}=${validToken}`);
+
+      expect(getOrdersRes.status).toBe(200);
+
+      const webhookRes = await request(app)
+        .post("/api/v1/payments/webhook")
+        .set("Content-Type", "application/json")
+        .send({ event: "payment.captured" });
+
+      expect(webhookRes.status).toBe(400);
+      expect(webhookRes.body.error?.code).toBe("MISSING_WEBHOOK_SIGNATURE");
     });
   });
 });
