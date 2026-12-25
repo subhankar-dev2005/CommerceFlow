@@ -5,9 +5,16 @@ import {
   generateRateLimitKey,
   authRateLimitMiddleware,
   refreshRateLimitMiddleware,
+  generatePasswordChangeAccountKey,
+  passwordChangeAccountRateLimitMiddleware,
+  passwordChangeIpRateLimitMiddleware,
+  passwordChangeRateLimitMiddleware,
   hashLoginIdentifier,
+  generateCustomerAccountKey,
+  generateCustomerIpKey,
   generateAdminAccountKey,
   generateAdminIpKey,
+  customerLoginRateLimitMiddleware,
   adminLoginRateLimitMiddleware,
   hashChallengeTokenForRateLimit,
   generateAdminMfaVerifyIpKey,
@@ -129,6 +136,61 @@ describe("Rate Limiter IP Normalization and Key Generation", () => {
     });
   });
 
+  describe("generatePasswordChangeAccountKey", () => {
+    it("derives key from authenticated req.user._id prefixed with 'user_'", () => {
+      const req = {
+        user: { _id: "507f1f77bcf86cd799439011" },
+        body: { userId: "attacker-spoofed-id", email: "victim@example.com" },
+        query: { userId: "another-spoofed-id" }
+      };
+      expect(generatePasswordChangeAccountKey(req)).toBe("user_507f1f77bcf86cd799439011");
+    });
+
+    it("derives key from req.user.id if _id is not present", () => {
+      const req = {
+        user: { id: "507f1f77bcf86cd799439022" }
+      };
+      expect(generatePasswordChangeAccountKey(req)).toBe("user_507f1f77bcf86cd799439022");
+    });
+
+    it("falls back to normalized client IP key when req.user is absent", () => {
+      const req = {
+        ip: "203.0.113.50",
+        headers: {}
+      };
+      expect(generatePasswordChangeAccountKey(req)).toBe("203.0.113.50");
+    });
+  });
+
+  describe("passwordChangeAccountRateLimitMiddleware.resetKey", () => {
+    it("resets account limit whether called with raw id or 'user_' prefixed key", async () => {
+      const req = {
+        user: { _id: "507f1f77bcf86cd799439099" },
+        headers: {},
+        app: { get: vi.fn().mockReturnValue(false) }
+      };
+      const res = { setHeader: vi.fn(), getHeader: vi.fn() };
+      const next = vi.fn();
+
+      await passwordChangeAccountRateLimitMiddleware(req, res, next);
+      expect(next).toHaveBeenCalledTimes(1);
+
+      // Verify that calling resetKey("507f1f77bcf86cd799439099") clears "user_507f1f77bcf86cd799439099"
+      passwordChangeAccountRateLimitMiddleware.resetKey("507f1f77bcf86cd799439099");
+      const keyData = await passwordChangeAccountRateLimitMiddleware.getKey("user_507f1f77bcf86cd799439099");
+      expect(keyData).toBeUndefined();
+    });
+  });
+
+  describe("passwordChangeRateLimitMiddleware composite resetKey", () => {
+    it("resets both IP and account store keys cleanly", () => {
+      expect(() => {
+        passwordChangeRateLimitMiddleware.resetKey("127.0.0.1");
+        passwordChangeRateLimitMiddleware.resetKey("507f1f77bcf86cd799439099");
+      }).not.toThrow();
+    });
+  });
+
   describe("hashLoginIdentifier", () => {
     it("normalizes case and whitespace producing identical SHA-256 hashes", () => {
       const hash1 = hashLoginIdentifier("  Customer@CommerceFlow.COM  ");
@@ -153,7 +215,49 @@ describe("Rate Limiter IP Normalization and Key Generation", () => {
     });
   });
 
-  describe("Admin Login Rate Limiter resetKey", () => {
+  describe("Customer vs Admin Login Key Derivation & Namespace Isolation", () => {
+    it("separates customer and admin account key namespaces for identical email", () => {
+      const req = { body: { email: "shared@example.com" }, ip: "127.0.0.1" };
+      const customerKey = generateCustomerAccountKey(req);
+      const adminKey = generateAdminAccountKey(req);
+
+      expect(customerKey.startsWith("cust_acct_")).toBe(true);
+      expect(adminKey.startsWith("admin_acct_")).toBe(true);
+      expect(customerKey).not.toBe(adminKey);
+      const innerHash = hashLoginIdentifier("shared@example.com");
+      expect(customerKey).toBe(`cust_acct_${innerHash}`);
+      expect(adminKey).toBe(`admin_acct_${innerHash}`);
+    });
+
+    it("separates customer and admin IP key namespaces for identical IP", () => {
+      const req = { ip: "203.0.113.88" };
+      const customerIpKey = generateCustomerIpKey(req);
+      const adminIpKey = generateAdminIpKey(req);
+
+      expect(customerIpKey).toBe("cust_ip_203.0.113.88");
+      expect(adminIpKey).toBe("admin_ip_203.0.113.88");
+      expect(customerIpKey).not.toBe(adminIpKey);
+    });
+
+    it("falls back to prefixed IP key when email is missing or empty", () => {
+      const reqNoEmail = { body: {}, ip: "203.0.113.50" };
+      const customerKey = generateCustomerAccountKey(reqNoEmail);
+      const adminKey = generateAdminAccountKey(reqNoEmail);
+
+      expect(customerKey).toBe("cust_acct_ip_203.0.113.50");
+      expect(adminKey).toBe("admin_acct_ip_203.0.113.50");
+    });
+  });
+
+  describe("Customer & Admin Login Rate Limiter resetKey", () => {
+    it("customerLoginRateLimitMiddleware.resetKey resets IP and account stores without error", () => {
+      expect(() => {
+        customerLoginRateLimitMiddleware.resetKey("127.0.0.1");
+        customerLoginRateLimitMiddleware.resetKey("::1");
+        customerLoginRateLimitMiddleware.resetKey("customer@example.com");
+      }).not.toThrow();
+    });
+
     it("adminLoginRateLimitMiddleware.resetKey resets IP and account stores without error", () => {
       expect(() => {
         adminLoginRateLimitMiddleware.resetKey("127.0.0.1");

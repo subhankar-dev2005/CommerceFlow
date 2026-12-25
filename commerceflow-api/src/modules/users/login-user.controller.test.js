@@ -122,12 +122,14 @@ describe("loginUser", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
-  it("rejects login when user does not exist", async () => {
+  it("rejects login when user does not exist and performs dummy bcrypt comparison", async () => {
     const select = vi.fn().mockResolvedValue(null);
 
     User.findOne.mockReturnValue({
       select
     });
+
+    bcrypt.compare.mockResolvedValue(false);
 
     await loginUser(req, res, next);
 
@@ -141,7 +143,35 @@ describe("loginUser", () => {
       "Invalid email or password"
     );
 
-    expect(bcrypt.compare).not.toHaveBeenCalled();
+    expect(bcrypt.compare).toHaveBeenCalledWith(
+      "correct-password",
+      expect.stringMatching(/^\$2[aby]\$12\$/)
+    );
+    expect(generateToken).not.toHaveBeenCalled();
+    expect(res.status).not.toHaveBeenCalled();
+  });
+
+  it("safely handles unexpected bcrypt error during dummy comparison without bypassing auth", async () => {
+    const select = vi.fn().mockResolvedValue(null);
+
+    User.findOne.mockReturnValue({
+      select
+    });
+
+    bcrypt.compare.mockRejectedValue(new Error("Unexpected bcrypt failure"));
+
+    await loginUser(req, res, next);
+
+    expect(next).toHaveBeenCalledTimes(1);
+
+    const error = next.mock.calls[0][0];
+
+    expect(error.statusCode).toBe(401);
+    expect(error.code).toBe("INVALID_CREDENTIALS");
+    expect(error.message).toBe(
+      "Invalid email or password"
+    );
+
     expect(generateToken).not.toHaveBeenCalled();
     expect(res.status).not.toHaveBeenCalled();
   });

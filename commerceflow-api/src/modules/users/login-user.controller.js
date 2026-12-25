@@ -7,6 +7,14 @@ import { setAuthCookie, setRefreshCookie } from "../../config/cookie.js";
 import { issueRefreshToken } from "./refresh-token.service.js";
 import { ADMINISTRATIVE_ROLES } from "../../config/roles.js";
 
+/**
+ * Precomputed dummy bcrypt hash with work factor 12.
+ * Used to perform a dummy comparison when an account does not exist,
+ * equalizing CPU execution time to mitigate account-existence timing side-channels.
+ */
+export const DUMMY_PASSWORD_HASH =
+  "$2b$12$4KXHMoTjAWJ.hLgw8S0HtOKHG2dwjzAVF/04Xoe9bNo0OM.VHu.eO";
+
 async function loginUser(
   req,
   res,
@@ -24,6 +32,11 @@ async function loginUser(
       }).select("+password");
 
     if (!user) {
+      try {
+        await bcrypt.compare(password, DUMMY_PASSWORD_HASH);
+      } catch {
+        // Defensive: prevent unexpected bcrypt failure from bypassing auth
+      }
       throw new AppError(
         "Invalid email or password",
         401,

@@ -42,6 +42,8 @@ import {
 
 import {
   authRateLimitMiddleware,
+  customerLoginRateLimitMiddleware,
+  passwordChangeRateLimitMiddleware,
   registerRateLimitMiddleware,
   refreshRateLimitMiddleware,
   adminLoginRateLimitMiddleware
@@ -57,7 +59,7 @@ router.post(
 
 router.post(
   "/login",
-  authRateLimitMiddleware,
+  customerLoginRateLimitMiddleware,
   validate(loginUserSchema),
   loginUser
 );
@@ -114,6 +116,7 @@ router.patch(
   "/me/password",
   authMiddleware,
   csrfMiddleware,
+  passwordChangeRateLimitMiddleware,
   validate(changePasswordSchema),
   changePassword
 );

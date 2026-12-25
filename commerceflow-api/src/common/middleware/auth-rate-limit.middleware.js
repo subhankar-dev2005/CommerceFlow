@@ -60,6 +60,7 @@ authRateLimitMiddleware.resetKey = (key) => {
   if (normalized !== key) {
     originalAuthResetKey(normalized);
   }
+  customerLoginRateLimitMiddleware.resetKey(key);
   adminLoginRateLimitMiddleware.resetKey(key);
   adminMfaVerifyRateLimitMiddleware.resetKey(key);
   adminMfaRecoveryRateLimitMiddleware.resetKey(key);
@@ -187,6 +188,109 @@ catalogRateLimitMiddleware.resetKey = (key) => {
   }
 };
 
+/**
+ * Generates an account-level rate limit key for password changes.
+ * Prefixes with "user_" to prevent collisions with IP-based rate limit keys in the store.
+ *
+ * @param {import("express").Request} req
+ * @returns {string}
+ */
+export function generatePasswordChangeAccountKey(req) {
+  const userId = req?.user?._id?.toString() || req?.user?.id?.toString();
+  if (userId && typeof userId === "string") {
+    return `user_${userId}`;
+  }
+  return generateRateLimitKey(req);
+}
+
+/**
+ * Dedicated Account-Level Rate Limiter for Password Changes.
+ * Enforces a strict quota of at most 5 attempts per 15-minute window per authenticated account.
+ * Keyed strictly by authenticated user ID (req.user._id) to protect against distributed
+ * credential-stuffing and brute-force attacks across rotating IP addresses.
+ */
+export const passwordChangeAccountRateLimitMiddleware = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: generatePasswordChangeAccountKey,
+  message: {
+    success: false,
+    error: {
+      code: "AUTH_RATE_LIMIT_EXCEEDED",
+      message: "Too many password change attempts for this account. Please try again later.",
+      details: []
+    }
+  }
+});
+
+const originalPasswordChangeAccountResetKey =
+  passwordChangeAccountRateLimitMiddleware.resetKey;
+passwordChangeAccountRateLimitMiddleware.resetKey = (key) => {
+  originalPasswordChangeAccountResetKey(key);
+  if (key && typeof key === "string" && !key.startsWith("user_")) {
+    originalPasswordChangeAccountResetKey(`user_${key}`);
+  }
+};
+
+/**
+ * Dedicated IP-Level Defense-in-Depth Limiter for Password Changes.
+ * Enforces an IP quota of at most 20 attempts per 15-minute window per IP address.
+ * Prevents horizontal spraying across multiple accounts from a single IP while ensuring
+ * that legitimate users on shared NAT networks are not collaterally blocked.
+ */
+export const passwordChangeIpRateLimitMiddleware = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: generateRateLimitKey,
+  message: {
+    success: false,
+    error: {
+      code: "AUTH_RATE_LIMIT_EXCEEDED",
+      message: "Too many password change attempts from this IP address. Please try again later.",
+      details: []
+    }
+  }
+});
+
+const originalPasswordChangeIpResetKey =
+  passwordChangeIpRateLimitMiddleware.resetKey;
+passwordChangeIpRateLimitMiddleware.resetKey = (key) => {
+  originalPasswordChangeIpResetKey(key);
+  const normalized = normalizeClientIp(key);
+  if (normalized !== key) {
+    originalPasswordChangeIpResetKey(normalized);
+  }
+};
+
+/**
+ * Composite Password-Change Rate Limiting Middleware.
+ * Sequentially applies the IP-level limiter (Layer 1: anti-spray, 20/15m) and
+ * the account-level limiter (Layer 2: anti-bruteforce, 5/15m).
+ *
+ * In-memory storage note: Uses express-rate-limit's built-in MemoryStore.
+ * Limits are tracked per-process; multi-process deployments require a centralized
+ * store (e.g. Redis) for cross-process synchronization.
+ *
+ * @param {import("express").Request} req
+ * @param {import("express").Response} res
+ * @param {import("express").NextFunction} next
+ */
+export function passwordChangeRateLimitMiddleware(req, res, next) {
+  passwordChangeIpRateLimitMiddleware(req, res, (err) => {
+    if (err) return next(err);
+    passwordChangeAccountRateLimitMiddleware(req, res, next);
+  });
+}
+
+passwordChangeRateLimitMiddleware.resetKey = (key) => {
+  passwordChangeIpRateLimitMiddleware.resetKey(key);
+  passwordChangeAccountRateLimitMiddleware.resetKey(key);
+};
+
 
 export function hashLoginIdentifier(email) {
   if (typeof email !== "string") return null;
@@ -211,6 +315,138 @@ function isIpAddress(str) {
  * Generates an account-level rate limit key for customer login.
  * Prefixes with "cust_acct_" to ensure strict namespace isolation from IP keys
  * and from administrator account keys.
+ *
+ * @param {import("express").Request} req
+ * @returns {string}
+ */
+export function generateCustomerAccountKey(req) {
+  const hash = hashLoginIdentifier(req?.body?.email);
+  if (hash) {
+    return `cust_acct_${hash}`;
+  }
+  const ip = normalizeClientIp(req?.ip);
+  return `cust_acct_ip_${ipKeyGenerator(ip)}`;
+}
+
+/**
+ * Generates an IP-level rate limit key for customer login.
+ * Prefixed with "cust_ip_" to prevent cross-endpoint quota exhaustion with admin login.
+ *
+ * @param {import("express").Request} req
+ * @returns {string}
+ */
+export function generateCustomerIpKey(req) {
+  const ip = normalizeClientIp(req?.ip);
+  return `cust_ip_${ipKeyGenerator(ip)}`;
+}
+
+/**
+ * Customer Login IP Rate Limiter (Defense in Depth: Layer 1).
+ * Enforces 10 attempts per 15-minute window per IP address.
+ */
+export const customerLoginIpRateLimitMiddleware = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  keyGenerator: generateCustomerIpKey,
+  validate: { keyGeneratorIpFallback: false },
+  message: {
+    success: false,
+    error: {
+      code: "AUTH_RATE_LIMIT_EXCEEDED",
+      message: "Too many login attempts from this IP address. Please try again later.",
+      details: []
+    }
+  }
+});
+
+const originalCustomerLoginIpReset = customerLoginIpRateLimitMiddleware.resetKey;
+customerLoginIpRateLimitMiddleware.resetKey = (key) => {
+  originalCustomerLoginIpReset(key);
+  if (key && typeof key === "string" && !key.startsWith("cust_ip_")) {
+    const normalized = normalizeClientIp(key);
+    originalCustomerLoginIpReset(`cust_ip_${key}`);
+    originalCustomerLoginIpReset(`cust_ip_${ipKeyGenerator(key)}`);
+    if (normalized !== key) {
+      originalCustomerLoginIpReset(`cust_ip_${normalized}`);
+      originalCustomerLoginIpReset(`cust_ip_${ipKeyGenerator(normalized)}`);
+    }
+  }
+};
+
+/**
+ * Customer Login Account Rate Limiter (Anti-Bruteforce / Anti-Distributed Attack: Layer 2).
+ * Enforces 10 attempts per 15-minute window per normalized customer account identifier.
+ * Uses skipSuccessfulRequests so legitimate logins do not count against failed login allowance.
+ */
+export const customerLoginAccountRateLimitMiddleware = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: generateCustomerAccountKey,
+  validate: { keyGeneratorIpFallback: false },
+  message: {
+    success: false,
+    error: {
+      code: "AUTH_RATE_LIMIT_EXCEEDED",
+      message: "Too many login attempts for this account. Please try again later.",
+      details: []
+    }
+  }
+});
+
+const originalCustomerLoginAccountReset =
+  customerLoginAccountRateLimitMiddleware.resetKey;
+customerLoginAccountRateLimitMiddleware.resetKey = (key) => {
+  originalCustomerLoginAccountReset(key);
+  if (key && typeof key === "string") {
+    if (!key.startsWith("cust_acct_")) {
+      const hash = hashLoginIdentifier(key);
+      if (hash) {
+        originalCustomerLoginAccountReset(`cust_acct_${hash}`);
+      }
+      if (isIpAddress(key)) {
+        const normalized = normalizeClientIp(key);
+        originalCustomerLoginAccountReset(`cust_acct_ip_${key}`);
+        originalCustomerLoginAccountReset(`cust_acct_ip_${ipKeyGenerator(key)}`);
+        if (normalized !== key) {
+          originalCustomerLoginAccountReset(`cust_acct_ip_${normalized}`);
+          originalCustomerLoginAccountReset(`cust_acct_ip_${ipKeyGenerator(normalized)}`);
+        }
+      }
+    }
+  }
+};
+
+/**
+ * Composite Customer Login Rate Limiting Middleware.
+ * Sequentially applies the IP-level limiter (Layer 1) and Account-level limiter (Layer 2).
+ * The account limiter uses skipSuccessfulRequests: true so that successful logins only exclude
+ * their own attempt from the failure quota (net zero change) without wiping prior failed attempts
+ * or erasing concurrent requests' failure accounting.
+ *
+ * @param {import("express").Request} req
+ * @param {import("express").Response} res
+ * @param {import("express").NextFunction} next
+ */
+export function customerLoginRateLimitMiddleware(req, res, next) {
+  customerLoginIpRateLimitMiddleware(req, res, (err) => {
+    if (err) return next(err);
+    customerLoginAccountRateLimitMiddleware(req, res, next);
+  });
+}
+
+customerLoginRateLimitMiddleware.resetKey = (key) => {
+  customerLoginIpRateLimitMiddleware.resetKey(key);
+  customerLoginAccountRateLimitMiddleware.resetKey(key);
+};
+
+/**
+ * Generates an account-level rate limit key for administrator login.
+ * Prefixes with "admin_acct_" for namespace isolation.
  *
  * @param {import("express").Request} req
  * @returns {string}
