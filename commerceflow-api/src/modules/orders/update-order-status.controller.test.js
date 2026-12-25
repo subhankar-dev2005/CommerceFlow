@@ -449,6 +449,9 @@ describe("updateOrderStatus", () => {
       {
         $inc: {
           stock: 2
+        },
+        $set: {
+          changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/)
         }
       },
       { session: mockSession }
@@ -459,6 +462,9 @@ describe("updateOrderStatus", () => {
       {
         $inc: {
           stock: 5
+        },
+        $set: {
+          changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/)
         }
       },
       { session: mockSession }
@@ -670,6 +676,9 @@ describe("updateOrderStatus", () => {
       {
         $inc: {
           stock: 3
+        },
+        $set: {
+          changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/)
         }
       },
       { session: mockSession }

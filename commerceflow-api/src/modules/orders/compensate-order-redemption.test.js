@@ -353,6 +353,9 @@ describe("Durable Compensation Architecture & Resumability (P1.1 Step 77.5.4)", 
       if (update.$inc?.stock) {
         doc.stock += update.$inc.stock;
       }
+      if (update.$set?.changeToken) {
+        doc.changeToken = update.$set.changeToken;
+      }
       if (update.$push?.restorationKeys) {
         if (typeof update.$push.restorationKeys === "object" && update.$push.restorationKeys.$each) {
           doc.restorationKeys.push(...update.$push.restorationKeys.$each);
@@ -371,6 +374,9 @@ describe("Durable Compensation Architecture & Resumability (P1.1 Step 77.5.4)", 
       if (!doc) return Promise.resolve(null);
       if (update.$inc?.stock) {
         doc.stock += update.$inc.stock;
+      }
+      if (update.$set?.changeToken) {
+        doc.changeToken = update.$set.changeToken;
       }
       return Promise.resolve(clone(doc));
     });
@@ -542,6 +548,7 @@ describe("Durable Compensation Architecture & Resumability (P1.1 Step 77.5.4)", 
 
     await compensateOrderRedemption({ orderId, logger: mockLogger });
     expect(db.products.get(prodId).stock).toBe(7);
+    expect(db.products.get(prodId).changeToken).toMatch(/^[0-9a-fA-F]{24}$/);
   });
 
   it("Requirement 6: Two deducted items -> first restored -> restart -> restores second only", async () => {
@@ -1707,6 +1714,372 @@ describe("Durable Compensation Architecture & Resumability (P1.1 Step 77.5.4)", 
       expect(inMemoryOrder.cancellation.reasonDetail).toBe("");
       expect(inMemoryOrder.cancellation.cancelledBy).toBe("system");
       expect(inMemoryOrder.cancellation.cancelledAt).toBeInstanceOf(Date);
+    });
+  });
+
+  describe("Product changeToken regression assertions across all 8 redemption-compensation branches", () => {
+    it("Branch 1: Durable variant primary path advances changeToken atomically with variant stock restoration", async () => {
+      const orderId = "ord-branch-1";
+      const prodId = "prod-branch-1";
+      const variantId = "var-branch-1";
+
+      db.products.set(prodId, {
+        _id: prodId,
+        stock: 10,
+        variants: [{ variantId, stock: 5 }],
+        restorationKeys: []
+      });
+
+      db.orders.set(orderId, {
+        _id: orderId,
+        status: "pending",
+        checkoutState: "in_progress",
+        checkoutCompensation: {
+          reservationId: null,
+          restoredItems: [
+            {
+              product: prodId,
+              variantId,
+              quantity: 2,
+              deducted: true,
+              restorationState: "pending",
+              restored: false,
+              restorationKey: `${orderId}_${prodId}_${variantId}`
+            }
+          ]
+        }
+      });
+
+      const findOneAndUpdateSpy = vi.spyOn(Product, "findOneAndUpdate");
+
+      await compensateOrderRedemption({ orderId, logger: mockLogger });
+
+      expect(findOneAndUpdateSpy).toHaveBeenCalledWith(
+        {
+          _id: prodId,
+          restorationKeys: { $ne: `${orderId}_${prodId}_${variantId}` },
+          variants: {
+            $elemMatch: {
+              variantId
+            }
+          }
+        },
+        {
+          $inc: { "variants.$.stock": 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) },
+          $push: {
+            restorationKeys: {
+              $each: [`${orderId}_${prodId}_${variantId}`],
+              $slice: -50
+            }
+          }
+        },
+        { new: true }
+      );
+      expect(db.products.get(prodId).changeToken).toMatch(/^[0-9a-fA-F]{24}$/);
+    });
+
+    it("Branch 2: Durable simple product primary path advances changeToken atomically with root stock restoration", async () => {
+      const orderId = "ord-branch-2";
+      const prodId = "prod-branch-2";
+
+      db.products.set(prodId, {
+        _id: prodId,
+        stock: 8,
+        restorationKeys: []
+      });
+
+      db.orders.set(orderId, {
+        _id: orderId,
+        status: "pending",
+        checkoutState: "in_progress",
+        checkoutCompensation: {
+          reservationId: null,
+          restoredItems: [
+            {
+              product: prodId,
+              variantId: null,
+              quantity: 3,
+              deducted: true,
+              restorationState: "pending",
+              restored: false,
+              restorationKey: `${orderId}_${prodId}`
+            }
+          ]
+        }
+      });
+
+      const findOneAndUpdateSpy = vi.spyOn(Product, "findOneAndUpdate");
+
+      await compensateOrderRedemption({ orderId, logger: mockLogger });
+
+      expect(findOneAndUpdateSpy).toHaveBeenCalledWith(
+        {
+          _id: prodId,
+          restorationKeys: { $ne: `${orderId}_${prodId}` }
+        },
+        {
+          $inc: { stock: 3 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) },
+          $push: {
+            restorationKeys: {
+              $each: [`${orderId}_${prodId}`],
+              $slice: -50
+            }
+          }
+        },
+        { new: true }
+      );
+      expect(db.products.get(prodId).stock).toBe(11);
+      expect(db.products.get(prodId).changeToken).toMatch(/^[0-9a-fA-F]{24}$/);
+    });
+
+    it("Branch 3: Durable variant fallback path advances changeToken atomically", async () => {
+      const orderId = "ord-branch-3";
+      const prodId = "prod-branch-3";
+      const variantId = "var-branch-3";
+
+      db.products.set(prodId, {
+        _id: prodId,
+        stock: 10,
+        variants: [{ variantId, stock: 4 }],
+        restorationKeys: []
+      });
+
+      db.orders.set(orderId, {
+        _id: orderId,
+        status: "pending",
+        checkoutState: "in_progress",
+        checkoutCompensation: {
+          reservationId: null,
+          restoredItems: [
+            {
+              product: prodId,
+              variantId,
+              quantity: 2,
+              deducted: true,
+              restorationState: "pending",
+              restored: false,
+              restorationKey: `${orderId}_${prodId}_${variantId}`
+            }
+          ]
+        }
+      });
+
+      // Primary findOneAndUpdate returns null (triggering fallback), secondary succeeds
+      const findOneAndUpdateSpy = vi.spyOn(Product, "findOneAndUpdate")
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ _id: prodId });
+
+      await compensateOrderRedemption({ orderId, logger: mockLogger });
+
+      expect(findOneAndUpdateSpy).toHaveBeenCalledTimes(2);
+      expect(findOneAndUpdateSpy).toHaveBeenNthCalledWith(
+        2,
+        {
+          _id: prodId,
+          variants: {
+            $elemMatch: {
+              variantId
+            }
+          }
+        },
+        {
+          $inc: { "variants.$.stock": 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        }
+      );
+    });
+
+    it("Branch 4: Durable simple product fallback path advances changeToken atomically", async () => {
+      const orderId = "ord-branch-4";
+      const prodId = "prod-branch-4";
+
+      db.products.set(prodId, {
+        _id: prodId,
+        stock: 5,
+        restorationKeys: []
+      });
+
+      db.orders.set(orderId, {
+        _id: orderId,
+        status: "pending",
+        checkoutState: "in_progress",
+        checkoutCompensation: {
+          reservationId: null,
+          restoredItems: [
+            {
+              product: prodId,
+              variantId: null,
+              quantity: 4,
+              deducted: true,
+              restorationState: "pending",
+              restored: false,
+              restorationKey: `${orderId}_${prodId}`
+            }
+          ]
+        }
+      });
+
+      vi.spyOn(Product, "findOneAndUpdate").mockResolvedValueOnce(null);
+      const findByIdAndUpdateSpy = vi.spyOn(Product, "findByIdAndUpdate");
+
+      await compensateOrderRedemption({ orderId, logger: mockLogger });
+
+      expect(findByIdAndUpdateSpy).toHaveBeenCalledWith(
+        prodId,
+        {
+          $inc: { stock: 4 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        }
+      );
+      expect(db.products.get(prodId).stock).toBe(9);
+      expect(db.products.get(prodId).changeToken).toMatch(/^[0-9a-fA-F]{24}$/);
+    });
+
+    it("Branch 5: In-memory variant primary path advances changeToken atomically", async () => {
+      const prodId = "prod-inmem-5";
+      const variantId = "var-inmem-5";
+
+      const deductedItems = [
+        {
+          product: prodId,
+          variantId,
+          quantity: 2
+        }
+      ];
+
+      const findOneAndUpdateSpy = vi.spyOn(Product, "findOneAndUpdate").mockResolvedValue({
+        _id: prodId
+      });
+
+      await compensateOrderRedemption({ deductedItems, logger: mockLogger });
+
+      expect(findOneAndUpdateSpy).toHaveBeenCalledWith(
+        {
+          _id: prodId,
+          restorationKeys: { $ne: expect.stringContaining(`_${prodId}_${variantId}`) },
+          variants: {
+            $elemMatch: {
+              variantId
+            }
+          }
+        },
+        {
+          $inc: { "variants.$.stock": 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) },
+          $push: {
+            restorationKeys: {
+              $each: [expect.stringContaining(`_${prodId}_${variantId}`)],
+              $slice: -50
+            }
+          }
+        },
+        { new: true }
+      );
+      expect(deductedItems[0].restored).toBe(true);
+    });
+
+    it("Branch 6: In-memory simple product primary path advances changeToken atomically", async () => {
+      const prodId = "prod-inmem-6";
+
+      const deductedItems = [
+        {
+          product: prodId,
+          variantId: null,
+          quantity: 3
+        }
+      ];
+
+      const findOneAndUpdateSpy = vi.spyOn(Product, "findOneAndUpdate").mockResolvedValue({
+        _id: prodId
+      });
+
+      await compensateOrderRedemption({ deductedItems, logger: mockLogger });
+
+      expect(findOneAndUpdateSpy).toHaveBeenCalledWith(
+        {
+          _id: prodId,
+          restorationKeys: { $ne: expect.stringContaining(`_${prodId}`) }
+        },
+        {
+          $inc: { stock: 3 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) },
+          $push: {
+            restorationKeys: {
+              $each: [expect.stringContaining(`_${prodId}`)],
+              $slice: -50
+            }
+          }
+        },
+        { new: true }
+      );
+      expect(deductedItems[0].restored).toBe(true);
+    });
+
+    it("Branch 7: In-memory variant fallback path advances changeToken atomically", async () => {
+      const prodId = "prod-inmem-7";
+      const variantId = "var-inmem-7";
+
+      const deductedItems = [
+        {
+          product: prodId,
+          variantId,
+          quantity: 1
+        }
+      ];
+
+      const findOneAndUpdateSpy = vi.spyOn(Product, "findOneAndUpdate")
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ _id: prodId });
+
+      await compensateOrderRedemption({ deductedItems, logger: mockLogger });
+
+      expect(findOneAndUpdateSpy).toHaveBeenCalledTimes(2);
+      expect(findOneAndUpdateSpy).toHaveBeenNthCalledWith(
+        2,
+        {
+          _id: prodId,
+          variants: {
+            $elemMatch: {
+              variantId
+            }
+          }
+        },
+        {
+          $inc: { "variants.$.stock": 1 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        }
+      );
+      expect(deductedItems[0].restored).toBe(true);
+    });
+
+    it("Branch 8: In-memory simple product fallback path advances changeToken atomically", async () => {
+      const prodId = "prod-inmem-8";
+
+      const deductedItems = [
+        {
+          product: prodId,
+          variantId: null,
+          quantity: 5
+        }
+      ];
+
+      vi.spyOn(Product, "findOneAndUpdate").mockResolvedValueOnce(null);
+      const findByIdAndUpdateSpy = vi.spyOn(Product, "findByIdAndUpdate").mockResolvedValue({
+        _id: prodId
+      });
+
+      await compensateOrderRedemption({ deductedItems, logger: mockLogger });
+
+      expect(findByIdAndUpdateSpy).toHaveBeenCalledWith(
+        prodId,
+        {
+          $inc: { stock: 5 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        }
+      );
+      expect(deductedItems[0].restored).toBe(true);
     });
   });
 });

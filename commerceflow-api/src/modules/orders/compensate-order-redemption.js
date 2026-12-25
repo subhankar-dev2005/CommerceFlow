@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Order from "./order.model.js";
 import Coupon from "../coupons/coupon.model.js";
 import CouponReservation from "../coupons/coupon-reservation.model.js";
@@ -349,6 +350,7 @@ export async function compensateOrderRedemption({
             },
             {
               $inc: { "variants.$.stock": item.quantity },
+              $set: { changeToken: new mongoose.Types.ObjectId().toHexString() },
               $push: {
                 restorationKeys: {
                   $each: [restorationKey],
@@ -371,6 +373,7 @@ export async function compensateOrderRedemption({
             },
             {
               $inc: { stock: item.quantity },
+              $set: { changeToken: new mongoose.Types.ObjectId().toHexString() },
               $push: {
                 restorationKeys: {
                   $each: [restorationKey],
@@ -404,7 +407,8 @@ export async function compensateOrderRedemption({
                     }
                   },
                   {
-                    $inc: { "variants.$.stock": item.quantity }
+                    $inc: { "variants.$.stock": item.quantity },
+                    $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
                   }
                 );
                 if (fallbackUpdate) {
@@ -439,7 +443,8 @@ export async function compensateOrderRedemption({
             try {
               // Backward-compatibility fallback for tests mocking findByIdAndUpdate
               await Product.findByIdAndUpdate(item.product, {
-                $inc: { stock: item.quantity }
+                $inc: { stock: item.quantity },
+                $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
               });
               stockRestored = true;
             } catch (fallbackErr) {
@@ -544,6 +549,7 @@ export async function compensateOrderRedemption({
             },
             {
               $inc: { "variants.$.stock": item.quantity },
+              $set: { changeToken: new mongoose.Types.ObjectId().toHexString() },
               $push: {
                 restorationKeys: {
                   $each: [restorationKey],
@@ -561,6 +567,7 @@ export async function compensateOrderRedemption({
             },
             {
               $inc: { stock: item.quantity },
+              $set: { changeToken: new mongoose.Types.ObjectId().toHexString() },
               $push: {
                 restorationKeys: {
                   $each: [restorationKey],
@@ -584,13 +591,15 @@ export async function compensateOrderRedemption({
                 }
               },
               {
-                $inc: { "variants.$.stock": item.quantity }
+                $inc: { "variants.$.stock": item.quantity },
+                $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
               }
             );
           } else {
             // Fallback to findByIdAndUpdate for simple mocks in unit tests
             await Product.findByIdAndUpdate(item.product?._id || item.product, {
-              $inc: { stock: item.quantity }
+              $inc: { stock: item.quantity },
+              $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
             });
           }
         }

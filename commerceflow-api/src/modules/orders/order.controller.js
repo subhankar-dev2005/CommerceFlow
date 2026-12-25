@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import mongoose from "mongoose";
 import Cart from "../cart/cart.model.js";
 import Product from "../products/product.model.js";
 import Address from "../users/address.model.js";
@@ -573,6 +574,9 @@ async function createOrder(req, res, next) {
             {
               $inc: {
                 "variants.$.stock": -item.quantity
+              },
+              $set: {
+                changeToken: new mongoose.Types.ObjectId().toHexString()
               }
             },
             {
@@ -589,6 +593,9 @@ async function createOrder(req, res, next) {
             {
               $inc: {
                 stock: -item.quantity
+              },
+              $set: {
+                changeToken: new mongoose.Types.ObjectId().toHexString()
               }
             },
             {

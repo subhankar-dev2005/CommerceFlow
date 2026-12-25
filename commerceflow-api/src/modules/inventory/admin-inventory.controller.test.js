@@ -281,7 +281,10 @@ describe("Admin Inventory Controller Tests", () => {
         expect.objectContaining({
           _id: simpleProductId
         }),
-        { $inc: { stock: 5 } },
+        {
+          $inc: { stock: 5 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        },
         { new: true }
       );
       expect(createAdjustmentSpy).toHaveBeenCalled();
@@ -361,7 +364,10 @@ describe("Admin Inventory Controller Tests", () => {
             })
           })
         }),
-        { $inc: { "variants.$.stock": -2 } },
+        {
+          $inc: { "variants.$.stock": -2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        },
         { new: true }
       );
     });

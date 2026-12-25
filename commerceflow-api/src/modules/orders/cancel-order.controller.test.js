@@ -348,6 +348,9 @@ describe("cancelOrder", () => {
       {
         $inc: {
           stock: 2
+        },
+        $set: {
+          changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/)
         }
       },
       { session: mockSession }
@@ -359,6 +362,9 @@ describe("cancelOrder", () => {
       {
         $inc: {
           stock: 3
+        },
+        $set: {
+          changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/)
         }
       },
       { session: mockSession }
@@ -476,7 +482,8 @@ describe("cancelOrder", () => {
 
     // Stock was restored
     expect(Product.findByIdAndUpdate).toHaveBeenCalledWith("507f1f77bcf86cd799439013", {
-      $inc: { stock: 2 }
+      $inc: { stock: 2 },
+      $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
     }, { session: mockSession });
 
     // Verify financial fields were preserved exactly without recalculation or mutation
@@ -907,10 +914,12 @@ describe("cancelOrder", () => {
 
       expect(Product.findByIdAndUpdate).toHaveBeenCalledTimes(2);
       expect(Product.findByIdAndUpdate).toHaveBeenNthCalledWith(1, "507f1f77bcf86cd799439013", {
-        $inc: { stock: 4 }
+        $inc: { stock: 4 },
+        $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
       }, { session: mockSession });
       expect(Product.findByIdAndUpdate).toHaveBeenNthCalledWith(2, "507f1f77bcf86cd799439014", {
-        $inc: { stock: 1 }
+        $inc: { stock: 1 },
+        $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
       }, { session: mockSession });
     });
 

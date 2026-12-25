@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Product from "../products/product.model.js";
 import AppError from "../../common/errors/app-error.js";
 import { MAX_RESTORATION_KEYS } from "../orders/compensate-order-redemption.js";
@@ -55,6 +56,7 @@ export async function restoreReturnInventory({ returnDoc, logger = null }) {
         },
         {
           $inc: { "variants.$.stock": qtyToRestore },
+          $set: { changeToken: new mongoose.Types.ObjectId().toHexString() },
           $push: {
             restorationKeys: {
               $each: [restorationKey],
@@ -129,7 +131,8 @@ export async function restoreReturnInventory({ returnDoc, logger = null }) {
                 }
               },
               {
-                $inc: { "variants.$.stock": qtyToRestore }
+                $inc: { "variants.$.stock": qtyToRestore },
+                $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
               },
               { new: true }
             );
@@ -172,6 +175,7 @@ export async function restoreReturnInventory({ returnDoc, logger = null }) {
         },
         {
           $inc: { stock: qtyToRestore },
+          $set: { changeToken: new mongoose.Types.ObjectId().toHexString() },
           $push: {
             restorationKeys: {
               $each: [restorationKey],
@@ -210,7 +214,10 @@ export async function restoreReturnInventory({ returnDoc, logger = null }) {
           try {
             const fallback = await Product.findByIdAndUpdate(
               item.productId,
-              { $inc: { stock: qtyToRestore } },
+              {
+                $inc: { stock: qtyToRestore },
+                $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
+              },
               { new: true }
             );
             if (fallback) {

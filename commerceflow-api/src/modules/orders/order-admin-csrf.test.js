@@ -399,7 +399,10 @@ describe("Admin & Order Mutation Routes CSRF, Authorization & Preservation Tests
       expect(res.body.data.order.status).toBe("cancelled");
       expect(stockSpy).toHaveBeenCalledWith(
         "507f1f77bcf86cd799439013",
-        { $inc: { stock: 2 } },
+        {
+          $inc: { stock: 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        },
         { session: mockSession }
       );
       expect(adminAuditService.recordAdminAuditEvent).toHaveBeenCalledTimes(1);

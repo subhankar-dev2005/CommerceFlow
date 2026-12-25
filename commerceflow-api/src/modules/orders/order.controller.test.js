@@ -429,6 +429,9 @@ describe("createOrder", () => {
       {
         $inc: {
           stock: -2
+        },
+        $set: {
+          changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/)
         }
       },
       {
@@ -556,12 +559,12 @@ describe("createOrder", () => {
 
     expect(Product.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: productA._id, isActive: true, stock: { $gte: 2 } },
-      { $inc: { stock: -2 } },
+      { $inc: { stock: -2 }, $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) } },
       { new: true }
     );
     expect(Product.findOneAndUpdate).toHaveBeenCalledWith(
       { _id: productB._id, isActive: true, stock: { $gte: 3 } },
-      { $inc: { stock: -3 } },
+      { $inc: { stock: -3 }, $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) } },
       { new: true }
     );
     expect(Order.create).toHaveBeenCalled();

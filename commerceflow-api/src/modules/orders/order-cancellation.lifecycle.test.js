@@ -163,7 +163,10 @@ describe("P1.5.6 — Cancellation Reason End-to-End Audit & Hardening Lifecycle"
       expect(Product.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(Product.findByIdAndUpdate).toHaveBeenCalledWith(
         productId,
-        { $inc: { stock: 2 } },
+        {
+          $inc: { stock: 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        },
         { session: mockSession }
       );
     });
@@ -217,7 +220,10 @@ describe("P1.5.6 — Cancellation Reason End-to-End Audit & Hardening Lifecycle"
       expect(Product.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(Product.findByIdAndUpdate).toHaveBeenCalledWith(
         productId,
-        { $inc: { stock: 2 } },
+        {
+          $inc: { stock: 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        },
         { session: mockSession }
       );
     });
@@ -693,7 +699,10 @@ describe("P1.5.6 — Cancellation Reason End-to-End Audit & Hardening Lifecycle"
       expect(Product.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(Product.findByIdAndUpdate).toHaveBeenCalledWith(
         productId,
-        { $inc: { stock: 2 } },
+        {
+          $inc: { stock: 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        },
         { session: mockSession }
       );
     });
@@ -751,7 +760,10 @@ describe("P1.5.6 — Cancellation Reason End-to-End Audit & Hardening Lifecycle"
       expect(Product.findByIdAndUpdate).toHaveBeenCalledTimes(1);
       expect(Product.findByIdAndUpdate).toHaveBeenCalledWith(
         productId,
-        { $inc: { stock: 2 } },
+        {
+          $inc: { stock: 2 },
+          $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+        },
         { session: mockSession }
       );
     });

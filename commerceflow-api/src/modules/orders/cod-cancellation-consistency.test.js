@@ -154,7 +154,10 @@ describe("COD Payment Confirmation & Order Cancellation Consistency (Option A)",
     expect(state.doc.payment.status).toBe("pending");
     expect(Product.findByIdAndUpdate).toHaveBeenCalledWith(
       productId,
-      { $inc: { stock: 2 } },
+      {
+        $inc: { stock: 2 },
+        $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+      },
       { session: mockSession }
     );
   });
@@ -183,7 +186,10 @@ describe("COD Payment Confirmation & Order Cancellation Consistency (Option A)",
     expect(state.doc.payment.status).toBe("pending");
     expect(Product.findByIdAndUpdate).toHaveBeenCalledWith(
       productId,
-      { $inc: { stock: 2 } },
+      {
+        $inc: { stock: 2 },
+        $set: { changeToken: expect.stringMatching(/^[0-9a-fA-F]{24}$/) }
+      },
       { session: mockSession }
     );
   });

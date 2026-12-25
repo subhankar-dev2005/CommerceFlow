@@ -409,6 +409,9 @@ export async function cancelOrderWithInventoryRestoration({
               {
                 $inc: {
                   "variants.$.stock": quantity
+                },
+                $set: {
+                  changeToken: new mongoose.Types.ObjectId().toHexString()
                 }
               },
               { session, new: true }
@@ -428,6 +431,9 @@ export async function cancelOrderWithInventoryRestoration({
               {
                 $inc: {
                   stock: quantity
+                },
+                $set: {
+                  changeToken: new mongoose.Types.ObjectId().toHexString()
                 }
               },
               { session }

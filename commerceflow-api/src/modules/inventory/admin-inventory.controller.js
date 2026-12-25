@@ -1,3 +1,4 @@
+import mongoose from "mongoose";
 import Product from "../products/product.model.js";
 import InventoryAdjustment from "./inventory-adjustment.model.js";
 import AppError from "../../common/errors/app-error.js";
@@ -332,7 +333,8 @@ export async function adjustInventoryStock(req, res, next) {
       updatedProduct = await Product.findOneAndUpdate(
         query,
         {
-          $inc: { "variants.$.stock": adjustment }
+          $inc: { "variants.$.stock": adjustment },
+          $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
         },
         { new: true }
       );
@@ -382,7 +384,8 @@ export async function adjustInventoryStock(req, res, next) {
       updatedProduct = await Product.findOneAndUpdate(
         query,
         {
-          $inc: { stock: adjustment }
+          $inc: { stock: adjustment },
+          $set: { changeToken: new mongoose.Types.ObjectId().toHexString() }
         },
         { new: true }
       );
